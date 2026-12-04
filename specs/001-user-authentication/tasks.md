@@ -82,9 +82,9 @@ that every story needs.
 
 - [ ] T007 Create the Flyway migration `backend/src/main/resources/db/migration/V1__create_users.sql` for these columns, with their constraints and defaults from data-model.md: `users.id`, `users.email`, `users.password_hash`, `users.role`, `users.status`, `users.created_at`, `users.updated_at`. Add no seed rows (data-model.md → *Creating accounts*).
 - [ ] T008 Create the Flyway migration `backend/src/main/resources/db/migration/V2__create_auth_sessions.sql` for these columns, with their constraints and indexes from data-model.md: `auth_sessions.id`, `auth_sessions.user_id`, `auth_sessions.token_hash`, `auth_sessions.created_at`, `auth_sessions.expires_at`, `auth_sessions.revoked_at`.
-- [ ] T009 [P] Create the enums `Role` and `AccountStatus` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/Role.java` and `.../auth/domain/AccountStatus.java`. Their values must match the `CHECK` values of `users.role` and `users.status` in data-model.md.
-- [ ] T010 [P] Create the JPA entity `User` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/User.java`, mapping `users.*` from data-model.md. Store `users.role` and `users.status` as strings (`@Enumerated(STRING)`). Keep the entity package-private to the `auth` module's public API, so it's never exposed in DTOs.
-- [ ] T011 [P] Create the JPA entity `AuthSession` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/AuthSession.java`, mapping `auth_sessions.*` from data-model.md, with a many-to-one relation to `User`.
+- [ ] T009 [P] Create the enum `Role` in `backend/src/main/java/com/ainative/ecommerce/auth/api/Role.java`, in the public `auth.api` package, so `AuthenticatedUser` can expose it without other modules touching `auth.domain`. Create the enum `AccountStatus` in `.../auth/domain/AccountStatus.java`. Their values must match the `CHECK` values of `users.role` and `users.status` in data-model.md.
+- [ ] T010 [P] Create the JPA entity `User` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/User.java`, mapping `users.*` from data-model.md. Store `users.role` and `users.status` as strings (`@Enumerated(STRING)`). Make the entity `public`, so `auth.infrastructure` and `auth.application` can use it. It never appears in DTOs or outside the `auth` module; the ArchUnit rules (T023) enforce that boundary.
+- [ ] T011 [P] Create the JPA entity `AuthSession` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/AuthSession.java`, mapping `auth_sessions.*` from data-model.md, with a many-to-one relation to `User`. Make it `public`; the module boundary is enforced by T023.
 - [ ] T012 Create the Spring Data repositories `UserRepository` (`findByEmail`) and `AuthSessionRepository` in `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/` (depends on T010, T011).
 - [ ] T013 [P] Create `AuthProperties` (`@ConfigurationProperties("auth")`, validated) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthProperties.java`. It holds every `auth.*` property listed in T003.
 - [ ] T014 [P] Create a `Clock` bean (UTC system clock) in `backend/src/main/java/com/ainative/ecommerce/common/config/TimeConfig.java`. All time-dependent auth code must use the injected `Clock` (plan.md → *Testing Approach*).
@@ -94,28 +94,36 @@ that every story needs.
   - Use `@RestControllerAdvice` with `ProblemDetail`.
   - Bean Validation and malformed-body errors return `400` with an `errors[]` array of `{field, message}` entries (contract `ValidationProblemDetail`).
   - Unexpected errors return `500` with no internal details (requirements NFR-008).
-- [ ] T018 Implement the security baseline in `backend/src/main/java/com/ainative/ecommerce/auth/security/SecurityConfig.java` and `.../auth/security/ProblemDetailAuthenticationEntryPoint.java`.
+- [ ] T018 Implement the request-id filter in `backend/src/main/java/com/ainative/ecommerce/common/web/RequestIdFilter.java` (research.md R14).
+  - Use a `OncePerRequestFilter` registered ahead of the Spring Security filter chain, so `401` responses get the header too.
+  - For every request, generate a new random UUID, put it in the logging context (`MDC` key `requestId`), and return it in the `X-Request-Id` response header. Clear the `MDC` entry when the request ends.
+  - Ignore any incoming `X-Request-Id` header, so clients can't inject values into the logs.
+  - Add `%X{requestId}` to the log pattern in `backend/src/main/resources/application.yml`.
+  - Test it in `backend/src/test/java/com/ainative/ecommerce/common/web/RequestIdFilterTest.java`: the header is present and is a valid UUID, each request gets a different id, an incoming header is ignored, and the `MDC` entry is cleared afterwards.
+- [ ] T019 Implement the security baseline in `backend/src/main/java/com/ainative/ecommerce/auth/security/SecurityConfig.java` and `.../auth/security/ProblemDetailAuthenticationEntryPoint.java`.
   - Stateless sessions. CSRF disabled for `/api/**` (Bearer-only, research.md R3).
   - Public: `POST /api/v1/auth/login`, `/v3/api-docs/**` and `/swagger-ui/**`. Everything else requires authentication.
   - The entry point returns `401` Problem Details with `WWW-Authenticate: Bearer` (contract `Unauthenticated`).
   - Define a `BCryptPasswordEncoder` bean with strength from `AuthProperties` (research.md R4) (depends on T013, T017).
-- [ ] T019 Create the integration-test support in `backend/src/test/java/com/ainative/ecommerce/support/`:
+- [ ] T020 Create the integration-test support in `backend/src/test/java/com/ainative/ecommerce/support/`:
   - `PostgresIntegrationTest.java`: a base class with one shared PostgreSQL 16 Testcontainer (`@ServiceConnection`), MockMvc, and a mutable test `Clock` bean.
   - `AuthFixtures.java`: inserts `users` rows with BCrypt (cost 12) hashes for CUSTOMER, ADMIN and DISABLED accounts, and creates `auth_sessions` rows through `SessionTokenService`, returning the raw token.
-- [ ] T020 [P] Write the unit tests `EmailNormalizerTest` and `SessionTokenServiceTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/`. Cover case and spaces, token length (43 characters), uniqueness across calls, and a 64-character lowercase hex hash.
-- [ ] T021 [P] Write the integration test `MigrationConstraintsIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/MigrationConstraintsIT.java`. Flyway applies V1–V2 cleanly, and the database rejects each of these (data-model.md):
+- [ ] T021 [P] Write the unit tests `EmailNormalizerTest` and `SessionTokenServiceTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/`. Cover case and spaces, token length (43 characters), uniqueness across calls, and a 64-character lowercase hex hash.
+- [ ] T022 [P] Write the integration test `MigrationConstraintsIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/MigrationConstraintsIT.java`. Flyway applies V1–V2 cleanly, and the database rejects each of these (data-model.md):
   - a duplicate or non-normalized `users.email`;
   - an invalid `users.role` or `users.status`;
   - `auth_sessions.expires_at <= auth_sessions.created_at`;
   - a duplicate `auth_sessions.token_hash`;
   - an orphan `auth_sessions.user_id`.
-- [ ] T022 [P] Write the ArchUnit rules in `backend/src/test/java/com/ainative/ecommerce/architecture/ArchitectureTest.java`:
+- [ ] T023 [P] Write the ArchUnit rules in `backend/src/test/java/com/ainative/ecommerce/architecture/ArchitectureTest.java`:
   - controllers depend only on services and DTOs;
   - `auth.domain` and `auth.infrastructure` aren't accessed from outside `auth`;
   - `common` doesn't depend on feature modules;
   - repositories aren't used by controllers.
 
-**Checkpoint**: The foundation is ready, and `./mvnw verify` passes T020–T022.
+  Apply `allowEmptyShould(true)` **only to the controller-related rules**, because no controllers exist until US1. Every other rule keeps ArchUnit's default, which fails when a rule matches no classes. Don't change this setting project-wide (no `archunit.properties` override).
+
+**Checkpoint**: The foundation is ready, and `./mvnw verify` passes T018 (`RequestIdFilterTest`) and T021–T023.
 
 ---
 
@@ -130,42 +138,43 @@ MockMvc. Nothing from US2–US4 is needed.
 
 ### Tests for User Story 1 ⚠️ (write first; must fail)
 
-- [ ] T023 [P] [US1] Write the unit test `AuthenticationServiceLoginTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/AuthenticationServiceLoginTest.java`. Cover:
+- [ ] T024 [P] [US1] Write the unit test `AuthenticationServiceLoginTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/AuthenticationServiceLoginTest.java`. Cover:
   - success for CUSTOMER and ADMIN;
-  - `PasswordEncoder.matches` is called **exactly once** on each failure path: unknown email (against the dummy hash), wrong password, disabled account with the correct password, disabled account with a wrong password, and a password over 72 UTF-8 bytes (research.md R4, R6);
+  - `PasswordEncoder.matches` is called **exactly once** on each failure path: unknown email (against the dummy hash), wrong password, disabled account with the correct password, disabled account with a wrong password, an all-whitespace password (never trimmed), and a password over 72 UTF-8 bytes (research.md R4, R6);
   - success persists a session with `auth_sessions.expires_at` = fixed `Clock` now + 8 h (data-model.md; FR-004).
-- [ ] T024 [P] [US1] Write the integration test `LoginIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginIT.java`. Cover:
+- [ ] T025 [P] [US1] Write the integration test `LoginIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginIT.java`. Cover:
   - quickstart A1–A7 and A17;
   - the `401` bodies and headers for A4–A7 are byte-identical;
   - `Cache-Control: no-store` on `200`;
   - `400` responses carry `errors[]`;
   - the database holds only the token hash (`auth_sessions.token_hash`), never the raw token;
-  - `users.password_hash` starts with `$2` and is 60 characters.
-- [ ] T025 [P] [US1] Write the contract test `LoginContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/login` with the `LoginRequest` and `LoginResponse` schemas and the `200`, `400`, `401` and `429` Problem Details responses in `specs/001-user-authentication/contracts/auth-api.yaml`.
+  - the email `" Jane@Shop.com "` (surrounding spaces, mixed case) logs in to the account `jane@shop.com` with `200`. This proves validation runs after trimming (FR-001);
+  - an all-whitespace password gets the normal generic `401`, not `400`.
+- [ ] T026 [P] [US1] Write the contract test `LoginContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/login` with the `LoginRequest` and `LoginResponse` schemas and the `200`, `400`, `401` and `429` Problem Details responses in `specs/001-user-authentication/contracts/auth-api.yaml`.
 
 ### Implementation for User Story 1
 
-- [ ] T026 [P] [US1] Create the request and response DTOs (Java records) in `backend/src/main/java/com/ainative/ecommerce/auth/api/LoginRequest.java` and `.../auth/api/LoginResponse.java`.
-  - `LoginRequest`: Bean Validation per data-model.md `LoginRequest.email` and `LoginRequest.password`.
+- [ ] T027 [P] [US1] Create the request and response DTOs (Java records) in `backend/src/main/java/com/ainative/ecommerce/auth/api/LoginRequest.java` and `.../auth/api/LoginResponse.java`.
+  - `LoginRequest`: Bean Validation per data-model.md `LoginRequest.email` and `LoginRequest.password`. Trim `email` in the record's compact constructor, so the format and length checks see the trimmed value. Never trim or otherwise alter `password`; validate it with `@NotEmpty`, not `@NotBlank`.
   - `LoginResponse`: fields per data-model.md `LoginResponse.token`, `LoginResponse.tokenType`, `LoginResponse.expiresAt`, `LoginResponse.role`.
   - Add OpenAPI schema annotations matching the contract.
-- [ ] T027 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`. Map it in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java` to the single generic `401` body of contract `AuthenticationFailed` (`detail: "Invalid email or password."`).
-- [ ] T028 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java`. Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
+- [ ] T028 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`. Map it in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java` to the single generic `401` body of contract `AuthenticationFailed` (`detail: "Invalid email or password."`).
+- [ ] T029 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java`. Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
   - Normalize the email with `EmailNormalizer`.
   - Precompute the dummy BCrypt hash at startup, and run exactly one `matches` call on every path.
   - A password over 72 UTF-8 bytes is treated as invalid.
   - A `DISABLED` status (`users.status`) returns the generic failure.
   - On success, persist an `AuthSession` in one `@Transactional` method, with `auth_sessions.expires_at` = now + `auth.session.ttl`.
-  - Return the token, the expiry and `users.role`. (Depends on T012, T015, T016, T018, T026, T027.)
-- [ ] T029 [US1] Implement `AuthController.login` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`.
+  - Return the token, the expiry and `users.role`. (Depends on T012, T015, T016, T019, T027, T028.)
+- [ ] T030 [US1] Implement `AuthController.login` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`.
   - Take `@Valid @RequestBody LoginRequest`, pass `request.getRemoteAddr()` as the client IP (US3 replaces this with `ClientIpResolver`), and delegate to `AuthenticationService`.
   - Return `200` with `Cache-Control: no-store`.
-  - Add OpenAPI operation annotations, `security: []`, and the response codes from the contract (depends on T028).
-- [ ] T030 [US1] Add login outcome logging (research.md R14) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`.
-  - Log at INFO with the outcome `SUCCESS` or `FAILURE`, the user id on success only, the client IP and the request id.
+  - Add OpenAPI operation annotations, `security: []`, and the response codes from the contract (depends on T029).
+- [ ] T031 [US1] Add login outcome logging (research.md R14) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`.
+  - Log at INFO with the outcome `SUCCESS` or `FAILURE`, the user id on success only, the client IP and the request id (from the logging context set by T018).
   - Never log the password, the raw token, the token hash, or the supplied email on failure.
 
-**Checkpoint**: US1 is fully functional. T023–T025 pass, and login can be demonstrated through
+**Checkpoint**: US1 is fully functional. T024–T026 pass, and login can be demonstrated through
 Swagger UI.
 
 ---
@@ -183,30 +192,30 @@ through US1 when it's available.
 
 ### Tests for User Story 2 ⚠️ (write first; must fail)
 
-- [ ] T031 [P] [US2] Write the unit test `BearerTokenAuthenticationFilterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/BearerTokenAuthenticationFilterTest.java`. Cover:
+- [ ] T032 [P] [US2] Write the unit test `BearerTokenAuthenticationFilterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/BearerTokenAuthenticationFilterTest.java`. Cover:
   - a missing header, a non-Bearer scheme, or an empty token → no authentication;
   - a valid token → `AuthenticatedUser` in the `SecurityContext` with the right `role`;
   - an unknown token → no authentication.
-- [ ] T032 [P] [US2] Write the integration test `SessionAndLogoutIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/SessionAndLogoutIT.java`. Cover:
+- [ ] T033 [P] [US2] Write the integration test `SessionAndLogoutIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/SessionAndLogoutIT.java`. Cover:
   - quickstart A14: logout returns `204`, and reusing the token returns `401`;
   - A15: other sessions still work;
   - A16: a missing, garbage or expired token gets `401` with `WWW-Authenticate: Bearer`;
   - A18: after `users.status` is set to `DISABLED`, the token gets `401`;
   - A19: after the test `Clock` moves forward 8 h, the token gets `401`;
   - A20: `AuthenticationService.authenticate(token)` returns role `CUSTOMER` or `ADMIN`.
-- [ ] T033 [P] [US2] Write the contract test `LogoutContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LogoutContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/logout` with `bearerAuth`, `204` and a `401` Problem Details response, as in `specs/001-user-authentication/contracts/auth-api.yaml`.
+- [ ] T034 [P] [US2] Write the contract test `LogoutContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LogoutContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/logout` with `bearerAuth`, `204` and a `401` Problem Details response, as in `specs/001-user-authentication/contracts/auth-api.yaml`.
 
 ### Implementation for User Story 2
 
-- [ ] T034 [P] [US2] Create the public principal record `AuthenticatedUser(userId, role, sessionId)` (data-model.md → `AuthenticatedUser`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/AuthenticatedUser.java`. It's the only auth type other modules may depend on.
-- [ ] T035 [US2] Add a valid-session lookup to `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/AuthSessionRepository.java`. It finds a session by `auth_sessions.token_hash` where `auth_sessions.revoked_at IS NULL`, `auth_sessions.expires_at > :now`, and the joined `users.status = 'ACTIVE'` (data-model.md → *A session is valid when*). `:now` comes from the injected `Clock`.
-- [ ] T036 [US2] Add `authenticate(rawToken) → Optional<AuthenticatedUser>` and `logout(sessionId)` to `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java` and `AuthenticationServiceImpl.java`.
-  - `authenticate` hashes the token with `SessionTokenService` and uses the T035 lookup.
-  - `logout` sets `auth_sessions.revoked_at` = now on that session only, in one `@Transactional` method (depends on T034, T035).
-- [ ] T037 [US2] Implement `BearerTokenAuthenticationFilter` (a `OncePerRequestFilter`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/BearerTokenAuthenticationFilter.java`. Register it in `.../auth/security/SecurityConfig.java` before `AnonymousAuthenticationFilter`. Unauthenticated requests to protected paths go to `ProblemDetailAuthenticationEntryPoint` (depends on T036).
-- [ ] T038 [US2] Implement `AuthController.logout` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`. It takes `@AuthenticationPrincipal AuthenticatedUser`, delegates to `AuthenticationService.logout(sessionId)`, and returns `204`. Add OpenAPI annotations with `bearerAuth` (depends on T036, T037).
+- [ ] T035 [P] [US2] Create the public principal record `AuthenticatedUser(userId, role, sessionId)` (data-model.md → `AuthenticatedUser`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/AuthenticatedUser.java`. It's the only auth type other modules may depend on.
+- [ ] T036 [US2] Add a valid-session lookup to `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/AuthSessionRepository.java`. It finds a session by `auth_sessions.token_hash` where `auth_sessions.revoked_at IS NULL`, `auth_sessions.expires_at > :now`, and the joined `users.status = 'ACTIVE'` (data-model.md → *A session is valid when*). `:now` comes from the injected `Clock`.
+- [ ] T037 [US2] Add `authenticate(rawToken) → Optional<AuthenticatedUser>` and `logout(sessionId)` to `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java` and `AuthenticationServiceImpl.java`.
+  - `authenticate` hashes the token with `SessionTokenService` and uses the T036 lookup.
+  - `logout` sets `auth_sessions.revoked_at` = now on that session only, in one `@Transactional` method (depends on T035, T036).
+- [ ] T038 [US2] Implement `BearerTokenAuthenticationFilter` (a `OncePerRequestFilter`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/BearerTokenAuthenticationFilter.java`. Register it in `.../auth/security/SecurityConfig.java` before `AnonymousAuthenticationFilter`. Unauthenticated requests to protected paths go to `ProblemDetailAuthenticationEntryPoint` (depends on T037).
+- [ ] T039 [US2] Implement `AuthController.logout` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`. It takes `@AuthenticationPrincipal AuthenticatedUser`, delegates to `AuthenticationService.logout(sessionId)`, and returns `204`. Add OpenAPI annotations with `bearerAuth` (depends on T037, T038).
 
-**Checkpoint**: US1 and US2 both work on their own, and T031–T033 pass.
+**Checkpoint**: US1 and US2 both work on their own, and T032–T034 pass.
 
 ---
 
@@ -225,7 +234,7 @@ because it extends `AuthenticationServiceImpl.login`.
 
 ### Tests for User Story 3 ⚠️ (write first; must fail)
 
-- [ ] T039 [P] [US3] Write the unit test `ClientIpResolverTest` (research.md R8; quickstart A13c) in `backend/src/test/java/com/ainative/ecommerce/auth/unit/ClientIpResolverTest.java`. Cover:
+- [ ] T040 [P] [US3] Write the unit test `ClientIpResolverTest` (research.md R8; quickstart A13c) in `backend/src/test/java/com/ainative/ecommerce/auth/unit/ClientIpResolverTest.java`. Cover:
   - an untrusted remote address → `X-Forwarded-For` is ignored;
   - a trusted remote address → the header is read right to left, skipping trusted entries;
   - a forged left-most entry is ignored;
@@ -233,45 +242,45 @@ because it extends `AuthenticationServiceImpl.login`.
   - an invalid entry → the remote address;
   - IPv6 addresses;
   - an empty `auth.trusted-proxies` list by default.
-- [ ] T040 [P] [US3] Write the unit test `LoginRateLimiterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/LoginRateLimiterTest.java`. Cover:
+- [ ] T041 [P] [US3] Write the unit test `LoginRateLimiterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/LoginRateLimiterTest.java`. Cover:
   - each limit blocks at 5 failures;
   - the window boundary at exactly 15 min, with a fixed `Clock`;
   - a pair reset doesn't change the per-IP count;
   - rate-limited and `400` requests aren't recorded.
-- [ ] T041 [P] [US3] Write the integration test `RateLimitIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/RateLimitIT.java`. Use MockMvc `remoteAddr` and headers. Cover:
+- [ ] T042 [P] [US3] Write the integration test `RateLimitIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/RateLimitIT.java`. Use MockMvc `remoteAddr` and headers. Cover:
   - quickstart A9 and A10;
   - A11: identical `429` bodies, and `login_attempts` rows recorded identically for registered and unknown emails;
   - A12, A13, A13a and A13b;
   - A13c: the IP is recorded in `login_attempts.ip_address` according to trust;
   - the account's `users.status` is unchanged after limiting.
-- [ ] T042 [P] [US3] Write the integration test `LoginAttemptRetentionIT` (quickstart A13d) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginAttemptRetentionIT.java`. Invoke the retention task directly: rows with `login_attempts.attempted_at` older than 24 h are deleted, and newer rows remain.
+- [ ] T043 [P] [US3] Write the integration test `LoginAttemptRetentionIT` (quickstart A13d) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginAttemptRetentionIT.java`. Invoke the retention task directly: rows with `login_attempts.attempted_at` older than 24 h are deleted, and newer rows remain.
 
 ### Implementation for User Story 3
 
-- [ ] T043 [US3] Create the Flyway migration `backend/src/main/resources/db/migration/V3__create_login_attempts.sql` for these columns, with their constraints and the three indexes from data-model.md: `login_attempts.id`, `login_attempts.email`, `login_attempts.ip_address`, `login_attempts.attempted_at`, `login_attempts.pair_reset_at`. Extend `MigrationConstraintsIT` (T021) to cover the `login_attempts.pair_reset_at` `CHECK`.
-- [ ] T044 [P] [US3] Create the entity `LoginAttempt` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/LoginAttempt.java`, mapping `login_attempts.*` (data-model.md). Map `login_attempts.ip_address` as `INET` through a Hibernate column type or converter. Create `LoginAttemptRepository` in `.../auth/infrastructure/LoginAttemptRepository.java` with four queries from data-model.md → *Counting rules*:
+- [ ] T044 [US3] Create the Flyway migration `backend/src/main/resources/db/migration/V3__create_login_attempts.sql` for these columns, with their constraints and the three indexes from data-model.md: `login_attempts.id`, `login_attempts.email`, `login_attempts.ip_address`, `login_attempts.attempted_at`, `login_attempts.pair_reset_at`. Extend `MigrationConstraintsIT` (T022) to cover the `login_attempts.pair_reset_at` `CHECK`.
+- [ ] T045 [P] [US3] Create the entity `LoginAttempt` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/LoginAttempt.java`, mapping `login_attempts.*` (data-model.md). Map `login_attempts.ip_address` as `INET` through a Hibernate column type or converter. Create `LoginAttemptRepository` in `.../auth/infrastructure/LoginAttemptRepository.java` with four queries from data-model.md → *Counting rules*:
   - `countPairFailures(email, ip, windowStart)`;
   - `countIpFailures(ip, windowStart)`;
   - `markPairReset(email, ip, now)`;
   - `deleteOlderThan(cutoff)`.
-- [ ] T045 [P] [US3] Implement `ClientIpResolver` (research.md R8) in `backend/src/main/java/com/ainative/ecommerce/auth/security/ClientIpResolver.java`. It parses `auth.trusted-proxies` as IPv4 and IPv6 CIDR ranges, using the JDK only.
-- [ ] T046 [US3] Implement `LoginRateLimiter` (research.md R7) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginRateLimiter.java`:
+- [ ] T046 [P] [US3] Implement `ClientIpResolver` (research.md R8) in `backend/src/main/java/com/ainative/ecommerce/auth/security/ClientIpResolver.java`. It parses `auth.trusted-proxies` as IPv4 and IPv6 CIDR ranges, using the JDK only.
+- [ ] T047 [US3] Implement `LoginRateLimiter` (research.md R7) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginRateLimiter.java`:
   - `checkAllowed(email, ip)` throws `TooManyAttemptsException`;
   - `recordFailure(email, ip)` runs with `@Transactional(propagation = REQUIRES_NEW)`;
   - `resetPair(email, ip)` joins the caller's transaction.
 
-  It uses `AuthProperties` and the `Clock` (depends on T044).
-- [ ] T047 [US3] Create `TooManyAttemptsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/TooManyAttemptsException.java`. Map it in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java` to the single generic `429` body of contract `TooManyAttempts`, with no `Retry-After` header.
-- [ ] T048 [US3] Integrate rate limiting into `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`, following plan.md → *Request Flows → Login* steps 3, 6 and 7.
+  It uses `AuthProperties` and the `Clock` (depends on T045).
+- [ ] T048 [US3] Create `TooManyAttemptsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/TooManyAttemptsException.java`. Map it in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java` to the single generic `429` body of contract `TooManyAttempts`, with no `Retry-After` header.
+- [ ] T049 [US3] Integrate rate limiting into `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`, following plan.md → *Request Flows → Login* steps 3, 6 and 7.
   - Call `checkAllowed` before the user lookup.
   - Call `recordFailure` on every counted failure.
   - Call `resetPair` in the same transaction as session creation.
   - Log the `RATE_LIMITED` outcome (R14).
 
-  Update `.../auth/api/AuthController.java` to use `ClientIpResolver` instead of `getRemoteAddr()` (depends on T045, T046, T047).
-- [ ] T049 [US3] Implement `LoginAttemptRetentionTask` (`@Scheduled(fixedDelayString = "${auth.rate-limit.cleanup-interval}")`, deleting rows older than `auth.rate-limit.retention`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginAttemptRetentionTask.java`. Enable scheduling in `.../auth/application/AuthSchedulingConfig.java` (`@EnableScheduling`). Add a code comment that references plan.md → *Open Issues* #3 (depends on T044).
+  Update `.../auth/api/AuthController.java` to use `ClientIpResolver` instead of `getRemoteAddr()` (depends on T046, T047, T048).
+- [ ] T050 [US3] Implement `LoginAttemptRetentionTask` (`@Scheduled(fixedDelayString = "${auth.rate-limit.cleanup-interval}")`, deleting rows older than `auth.rate-limit.retention`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginAttemptRetentionTask.java`. Enable scheduling in `.../auth/application/AuthSchedulingConfig.java` (`@EnableScheduling`). Add a code comment that references plan.md → *Open Issues* #3 (depends on T045).
 
-**Checkpoint**: US1–US3 work, and T039–T042 pass.
+**Checkpoint**: US1–US3 work, and T040–T043 pass.
 
 ---
 
@@ -282,52 +291,53 @@ in a `__Host-session` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`) and prote
 changes with an Origin check and a JSON-only check (research.md R3; ADR-002).
 
 **Independent Test**: quickstart.md A21–A23 run as Vitest tests with the backend client
-mocked. The Playwright journey (T057) needs US1 and US2 running.
+mocked. The Playwright journey (T058) needs US1 and US2 running.
 
 ### Tests for User Story 4 ⚠️ (write first; must fail)
 
-- [ ] T050 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). Cover:
+- [ ] T051 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). Cover:
   - a matching `Origin` → allowed;
   - a foreign `Origin`, or a foreign `Referer` with no `Origin`, or neither header → `403` Problem Details;
   - a non-JSON `Content-Type` → `415`.
-- [ ] T051 [P] [US4] Write unit tests for the Route Handlers in `frontend/tests/api/auth-login-route.test.ts` and `frontend/tests/api/auth-logout-route.test.ts`, with the backend client mocked. Cover:
+- [ ] T052 [P] [US4] Write unit tests for the Route Handlers in `frontend/tests/api/auth-login-route.test.ts` and `frontend/tests/api/auth-logout-route.test.ts`, with the backend client mocked. Cover:
   - A21: the login route sets `Set-Cookie: __Host-session=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=` derived from `expiresAt`;
   - the response body never contains the token;
   - backend `401` and `429` responses are passed through as generic messages;
   - the CSRF guard runs before the backend is called;
   - logout clears the cookie (`Max-Age=0`) even when the backend returns `401`.
-- [ ] T052 [P] [US4] Write component tests in `frontend/tests/components/LoginForm.test.tsx`. Cover the validation messages, the generic failure message for `401`, the "too many attempts" message for `429`, and that the form posts JSON to `/api/auth/login`.
+- [ ] T053 [P] [US4] Write component tests in `frontend/tests/components/LoginForm.test.tsx`. Cover the validation messages, the generic failure message for `401`, the "too many attempts" message for `429`, and that the form posts JSON to `/api/auth/login`.
 
 ### Implementation for User Story 4
 
-- [ ] T053 [P] [US4] Implement the CSRF guard (research.md R3) in `frontend/src/lib/security/csrf.ts`. It compares `Origin` (falling back to the origin of `Referer`) exactly against `APP_ORIGIN`, returns `403` Problem Details otherwise, and requires `Content-Type: application/json` (`415` otherwise).
-- [ ] T054 [P] [US4] Implement the session cookie helpers in `frontend/src/lib/security/sessionCookie.ts`. They set and clear `__Host-session` with the attribute table in research.md R3, with `Max-Age` = seconds until `LoginResponse.expiresAt` (data-model.md).
-- [ ] T055 [P] [US4] Implement the server-only backend client in `frontend/src/lib/api/backendClient.ts`. It provides `login(email, password)` and `logout(token)` against `BACKEND_API_URL`.
+- [ ] T054 [P] [US4] Implement the CSRF guard (research.md R3) in `frontend/src/lib/security/csrf.ts`. It compares `Origin` (falling back to the origin of `Referer`) exactly against `APP_ORIGIN`, returns `403` Problem Details otherwise, and requires `Content-Type: application/json` (`415` otherwise).
+- [ ] T055 [P] [US4] Implement the session cookie helpers in `frontend/src/lib/security/sessionCookie.ts`. They set and clear `__Host-session` with the attribute table in research.md R3, with `Max-Age` = seconds until `LoginResponse.expiresAt` (data-model.md).
+- [ ] T056 [P] [US4] Implement the server-only backend client in `frontend/src/lib/api/backendClient.ts`. It provides `login(email, password)` and `logout(token)` against `BACKEND_API_URL`.
   - Forward the incoming request's `X-Forwarded-For` chain unchanged, so the backend's right-to-left trusted-proxy walk (research.md R8) finds the browser IP. This is an approved deviation; see plan.md → *Deviation: X-Forwarded-For handling*.
   - Never import it from client components.
-- [ ] T056 [US4] Implement the Route Handlers `frontend/src/app/api/auth/login/route.ts` and `frontend/src/app/api/auth/logout/route.ts`, following plan.md → *Request Flows → Frontend Route Handlers* (depends on T053, T054, T055).
+- [ ] T057 [US4] Implement the Route Handlers `frontend/src/app/api/auth/login/route.ts` and `frontend/src/app/api/auth/logout/route.ts`, following plan.md → *Request Flows → Frontend Route Handlers* (depends on T054, T055, T056).
   - Run the CSRF guard first.
   - Login returns only `role` and `expiresAt` to the browser.
   - Logout always clears the cookie.
-- [ ] T057 [P] [US4] Write the end-to-end test `frontend/e2e/auth.spec.ts` (critical journey). Log in through `/login` → the signed-in state is visible → log out → the cookie is gone, and the captured old token gets `401` from backend logout. Seed accounts with a backend test-profile fixture or direct SQL, as quickstart.md → *Test accounts* describes.
-- [ ] T058 [P] [US4] Implement the reusable components `frontend/src/components/auth/LoginForm.tsx` (client component; posts JSON to `/api/auth/login`; shows generic messages) and `frontend/src/components/auth/LogoutButton.tsx` (posts to `/api/auth/logout`). Style them with Tailwind.
-- [ ] T059 [US4] Create the pages `frontend/src/app/login/page.tsx` (renders `LoginForm` and redirects to `/` on success) and `frontend/src/app/page.tsx` (a server component that shows the signed-in state when the `__Host-session` cookie is present, plus `LogoutButton`) (depends on T058).
+- [ ] T058 [P] [US4] Write the end-to-end test `frontend/e2e/auth.spec.ts` (critical journey). Log in through `/login` → the "session cookie present" state is visible → log out → the cookie is gone, and the captured old token gets `401` from backend logout. Seed accounts with a backend test-profile fixture or direct SQL, as quickstart.md → *Test accounts* describes.
+- [ ] T059 [P] [US4] Implement the reusable components `frontend/src/components/auth/LoginForm.tsx` (client component; posts JSON to `/api/auth/login`; shows generic messages) and `frontend/src/components/auth/LogoutButton.tsx` (posts to `/api/auth/logout`). Style them with Tailwind.
+- [ ] T060 [US4] Create the pages `frontend/src/app/login/page.tsx` (renders `LoginForm` and redirects to `/` on success) and `frontend/src/app/page.tsx` (a server component that shows a "session cookie present" state when the `__Host-session` cookie exists, plus `LogoutButton`. It doesn't check the session with the backend, so the label must not claim the session is valid) (depends on T059).
 
-**Checkpoint**: All stories work. T050–T052 pass, and T057 passes against the running stack.
+**Checkpoint**: All stories work. T051–T053 pass, and T058 passes against the running stack.
 
 ---
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T060 [P] Write the integration test `LoggingSecretsIT` (quickstart.md §4) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoggingSecretsIT.java`. Capture logs during quickstart A1, A4, A5, A9 and A14, and assert that the password, the raw token, the token hash, and the email from failed attempts never appear.
-- [ ] T061 [P] Create `docs/deployment-checklist.md` with the deferred verification items from plan.md → *Deferred Verification*:
+- [ ] T061 [P] Write the integration test `LoggingSecretsIT` (quickstart.md §4) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoggingSecretsIT.java`. Capture logs during quickstart A1, A4, A5, A9 and A14, and assert that the password, the raw token, the token hash, and the email from failed attempts never appear.
+- [ ] T062 [P] Create `docs/deployment-checklist.md` with the deferred verification items from plan.md → *Deferred Verification*:
   - NFR-002 HTTPS: HTTP is redirected or refused, HSTS is set, and the `__Host-session` cookie is sent over HTTPS only;
   - per-environment `AUTH_TRUSTED_PROXIES` includes the Next.js server and the edge proxy;
   - the Next.js server is never directly internet-facing, and a trusted edge proxy sets `X-Forwarded-For` (plan.md → *Deviation: X-Forwarded-For handling*);
   - branch protection on `main` requires the CI checks (manual GitHub setting; quickstart.md → *CI*);
+  - GitHub secret scanning and push protection are enabled (manual GitHub setting; quickstart.md → *CI*);
   - `APP_ORIGIN` is set.
-- [ ] T062 Run the full validation in `specs/001-user-authentication/quickstart.md`: `./mvnw verify` in `backend/`, `npm run typecheck && npm run lint && npm test` in `frontend/`, and `npx playwright test e2e/auth.spec.ts`. Record the commands and their output.
-- [ ] T063 Write the completion report in the PR description, as constitution *AI Agent Governance* requires. List:
+- [ ] T063 Run the full validation in `specs/001-user-authentication/quickstart.md`: `./mvnw verify` in `backend/`, `npm run typecheck && npm run lint && npm test` in `frontend/`, and `npx playwright test e2e/auth.spec.ts`. Record the commands and their output.
+- [ ] T064 Write the completion report in the PR description, as constitution *AI Agent Governance* requires. List:
   - the files changed;
   - the tests executed, with their output;
   - the tests not executed (NFR-002 HTTPS, deferred);
@@ -356,7 +366,7 @@ with the commands and output recorded.
   `AuthController`, which US1 creates.
 - **US3 (Phase 5)**: needs US1, because it extends the login flow.
 - **US4 (Phase 6)**: the Vitest tasks need only Setup, since the backend is mocked. The
-  end-to-end test T057 needs US1 and US2 running.
+  end-to-end test T058 needs US1 and US2 running.
 - **Polish (Phase 7)**: needs every story.
 
 ### Within Each Phase
@@ -371,12 +381,12 @@ These tasks have no dependency on one another, so their order within the phase c
 change without breaking anything. They are still run sequentially.
 
 - Setup: T003–T006.
-- Foundational: T009–T011, T013–T016, T020–T022.
-- US1: T023–T025, T026–T027.
-- US2: T031–T034.
-- US3: T039–T042, T044–T045.
-- US4: T050–T055, T057–T058.
-- Polish: T060–T061.
+- Foundational: T009–T011, T013–T016, T021–T023.
+- US1: T024–T026, T027–T028.
+- US2: T032–T035.
+- US3: T040–T043, T045–T046.
+- US4: T051–T056, T058–T059.
+- Polish: T061–T062.
 
 ---
 
@@ -386,7 +396,7 @@ change without breaking anything. They are still run sequentially.
 
 1. Complete Phase 1 (Setup) and Phase 2 (Foundational).
 2. Complete Phase 3 (US1): the login API, with generic errors and timing protection.
-3. **STOP and VALIDATE**: run T023–T025 and check A1–A8 and A17 through Swagger UI.
+3. **STOP and VALIDATE**: run T024–T026 and check A1–A8 and A17 through Swagger UI.
 4. Note: the MVP has **no rate limiting** (US3). Don't deploy it anywhere it can be reached
    from the internet until US3 is complete.
 

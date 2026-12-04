@@ -48,10 +48,14 @@ cd frontend && npx playwright test e2e/auth.spec.ts
 **CI**: `.github/workflows/ci.yml` (task T006) runs the backend and frontend checks on every
 push and pull request.
 
-> **Manual step**: the workflow alone doesn't block merges. Enable branch protection on
-> `main` in GitHub (Settings → Branches) and mark the CI checks as **required**, as
-> constitution §VIII requires ("Branch protection on `main` requires mandatory CI checks to
-> pass"). This can't be done from the repository files.
+> **Manual steps** (GitHub settings; they can't be done from the repository files):
+> 1. **Branch protection**: the workflow alone doesn't block merges. Enable branch
+>    protection on `main` (Settings → Branches) and mark the CI checks as **required**, as
+>    constitution §VIII requires ("Branch protection on `main` requires mandatory CI checks
+>    to pass").
+> 2. **Secret scanning**: enable GitHub **secret scanning** and **push protection**
+>    (Settings → Code security). Constitution §VII requires "Secret scanning finds no
+>    credentials in the repository".
 
 **Expected**: every command exits with status 0. `mvnw verify` applies the Flyway migrations
 to a throwaway PostgreSQL container, which also checks the migrations.
@@ -90,7 +94,8 @@ listed under "Test level".
 | A5 | Unknown email | Unregistered email | `401`, **byte-identical** to A4 | Integration |
 | A6 | Disabled account, correct password | Disabled account | `401`, byte-identical to A4 | Integration |
 | A7 | Disabled account, wrong password | Disabled account | `401`, byte-identical to A4 | Integration |
-| A8 | Timing protection | Unknown email | The password encoder is called exactly once (dummy hash) | Unit |
+| A7a | All-whitespace password | Valid email, password `"   "` | `401`, byte-identical to A4 (not `400`); counted as a failure | Unit, Integration |
+| A8 | Timing protection | Every failure path (unknown email, wrong password, disabled, all-whitespace or over-length password) | The password encoder is called exactly once on each path (a dummy hash for an unknown email); the `401` bodies are identical | Unit, Integration |
 | A9 | Email + IP rate limit | 5 failures for one email (mixed case forms) from IP X, then a 6th attempt from X with the **correct** password | 6th attempt → `429`; account `status` unchanged | Integration |
 | A10 | Per-IP rate limit | 5 failures for different emails from one IP, then a 6th | `429` | Integration |
 | A11 | Rate limit doesn't reveal registration | Exhaust the limit for a registered and an unregistered email | `429` bodies identical; `login_attempts` rows recorded the same way for both | Integration |
@@ -113,9 +118,9 @@ listed under "Test level".
 
 ## 4. Non-functional checks
 
-- **No plaintext secrets**: the `users.password_hash` value starts with `$2` and is 60
-  characters (integration test). The `auth_sessions` table holds no raw token, only a
-  64-character hex hash.
+- **No plaintext tokens**: the `auth_sessions` table holds no raw token, only a
+  64-character hex hash (integration test). Password-hash storage (NFR-001) is verified by
+  feature 002 (User Registration), because this feature never writes password hashes.
 - **Logs**: run A1, A4, A5 and A14, then search the captured logs for the password and the
   token. There should be no matches (an integration test with a log capture appender).
 - **Architecture**: ArchUnit tests pass. Controllers depend only on services. No class

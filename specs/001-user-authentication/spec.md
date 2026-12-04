@@ -17,18 +17,12 @@ authentication experience.
 
 - Q: Is customer self-registration part of this feature, or a separate feature? → A: Separate feature; registration is out of scope here.
 - Q: How should the system defend against repeated failed login attempts? → A: Rate-limit per email and per IP address (5 failures per 15 minutes); excess attempts get a generic "too many attempts" error; no account lockout or account state change. *(Per-email scope amended by the plan review below: the limit applies per email + IP combination.)*
-- Q: What error does a disabled account see when the correct password is entered? → A: A specific "account disabled, contact support" message only when the password is correct; otherwise the generic authentication error. *(Superseded: the specific disabled-account message was dropped; see the account-status answer below.)*
-  - *(Superseded)* The password MUST be verified before account status is checked. The disabled-account
-    message is returned only after a successful password check.
+- Q: What error does a disabled account see when the correct password is entered? → A: *(Original answer superseded; see "Superseded answers" below.)* Current answer: the same generic authentication error as any other failure (see the account-status answer below). Still in force from the original answer:
   - Login attempts for unregistered emails MUST take a similar time as attempts for
     registered emails (e.g., run a dummy hash comparison), so response timing does not
     reveal whether an email is registered.
   - Failed-attempt rate limiting (FR-006) applies to all login attempts, including attempts
     on disabled accounts.
-  - *(Superseded)* The disabled-account message MUST NOT state the reason the account was disabled.
-  - *(Superseded)* Known trade-off: the disabled-account response confirms that the credentials are valid.
-    If accounts are later disabled for security or fraud reasons, those cases MUST return
-    the generic authentication error instead.
 - Q: Should this login feature also serve administrators, or only customers? → A: One login for all users; each account has a role (customer or admin), and the issued token identifies the role. *(Amended by the plan review below: the system determines the role from a valid token.)*
 - Q: When a user logs out, should only the current session end, or all sessions? → A: Current session only; its token is immediately rejected by the server afterwards.
 - Q: Is the email address the unique account identifier, and is it matched regardless of case? → A: Yes; email is the unique identifier, matched case-insensitively, with leading/trailing spaces ignored.
@@ -43,6 +37,10 @@ authentication experience.
 - Q: Are unregistered emails rate-limited the same way as registered ones? → A: Yes; failures on unregistered emails are counted and limited identically (NFR-003).
 - Q: Which client IP address is used for rate limiting? → A: The connection's address; a forwarded client address (`X-Forwarded-For`) is used only when the request comes from a configured trusted proxy.
 - Q: How long are failed-attempt records kept? → A: Records older than 24 hours are deleted.
+
+#### Superseded answers (history)
+
+- Original answer to "What error does a disabled account see when the correct password is entered?": a specific "account disabled, contact support" message only when the password is correct, otherwise the generic authentication error. Its sub-rules were dropped with it: the password was verified before the account status; the message never stated the reason; and the known trade-off was that the message confirmed the credentials were valid, with accounts disabled for security or fraud getting the generic error instead.
 
 ## 3. Target Users
 
@@ -145,7 +143,7 @@ either limit shall be rejected with a generic "too many
 attempts" error, without locking the account or
 changing its state.
 
-- The per-email limit applies to each email + IP address
+- The email + IP limit applies to each email + IP address
   combination, so failures from other IP addresses do
   not block the email.
 - A successful login resets the failure count for that
@@ -174,6 +172,10 @@ through the same login mechanism (FR-001).
 ### NFR-001: Password Security
 The system shall never store passwords in plain text.
 
+- Verification: this feature only reads password hashes; it never writes them, because
+  accounts are created by registration. NFR-001 is verified by feature 002 (User
+  Registration).
+
 ### NFR-002: Transport Security
 Authentication traffic shall be protected
 using HTTPS in production.
@@ -201,9 +203,11 @@ not reveal whether an email address is registered.
   by the server after the account is disabled.
 - Attempts on disabled accounts count toward the rate limit,
   including attempts with the correct password.
-- Login attempts with unregistered emails take a similar time
-  to attempts with registered emails, so timing does not
-  reveal whether an email is registered.
+- Every login path performs exactly one BCrypt verification
+  (against a dummy hash when the email is unregistered), and
+  every failed path returns an identical 401 body. This
+  covers every attempt that reaches the credential check,
+  not those rejected earlier by validation or the rate limit.
 - Login succeeds when the email is entered with different
   capitalization or surrounding spaces (e.g., " Jane@Shop.com "
   for an account registered as "jane@shop.com").
@@ -239,7 +243,8 @@ not reveal whether an email address is registered.
 - Multi-factor authentication
 - Social login
 - User registration (account creation); covered by a separate feature specification
+- Password reset
 
 ## 8. Assumptions Requiring Confirmation
 
-- Password reset is outside this feature's scope.
+- None at present.

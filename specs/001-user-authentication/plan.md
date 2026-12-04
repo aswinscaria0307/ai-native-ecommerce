@@ -77,7 +77,7 @@ and every lookup uses an index.
 
 **Scale/Scope**: No scale targets are defined (open item). The design works across several
 backend instances because all shared state is in PostgreSQL. Scope: 2 backend endpoints,
-3 tables, 2 Next.js Route Handlers, 1 page and 1 logout action.
+3 tables, 2 Next.js Route Handlers, 2 pages (login and home) and 1 logout action.
 
 There are no unresolved unknowns. Every decision is in [research.md](./research.md) and
 marked ✅ Approved.
@@ -94,7 +94,7 @@ marked ✅ Approved.
 | IV | Coding standards | ✅ Pass | Controller, service and repository layers with constructor injection. Request DTOs use Bean Validation and `@Valid`. TypeScript strict mode. Lint runs in CI. |
 | V | API standards | ✅ Pass | REST, `POST` for state changes, and the status codes 200, 204, 400, 401 and 429. RFC 9457 Problem Details as the shared error format, now in `docs/architecture.md` §9. springdoc generates the OpenAPI document, which is checked against `contracts/auth-api.yaml`. DTOs only, never entities. |
 | VI | Database standards | ✅ Pass | Flyway migrations; foreign keys, `NOT NULL`, `CHECK` and `UNIQUE` constraints; BCrypt hashes only. Session creation and the success reset run in one transaction. Failure records use their own transaction (R7). New tables only, so no existing data is affected. |
-| VII | Security standards | ✅ Pass | The backend returns 401 for unauthenticated requests (tested). The Next.js Route Handlers return 403 for CSRF rejections (tested). The backend has no role-restricted endpoint yet, so role-based 403 tests come with the first admin endpoint. Secrets come from environment variables. Tokens are stored only as hashes. Logs contain no passwords, tokens or failed emails (R14). HTTPS verification is deferred (see below). |
+| VII | Security standards | ✅ Pass | The backend returns 401 for unauthenticated requests (tested). The Next.js Route Handlers return 403 for CSRF rejections (tested). The backend has no role-restricted endpoint yet, so role-based 403 tests come with the first admin endpoint (deviation approved; Approval Record #8). Secrets come from environment variables. Tokens are stored only as hashes. Logs contain no passwords, tokens or failed emails (R14). HTTPS verification is deferred (see below). |
 | VIII | Testing standards | ✅ Pass | Unit tests for every service with logic. Testcontainers integration tests for every endpoint and acceptance criterion (quickstart §3). A Playwright end-to-end test covers the login and logout journey. |
 | Gov. | Ask First items | ✅ Approved | Recorded in the *Approval Record* below, in spec Clarifications → *Plan review decisions*, and in ADR-002. |
 
@@ -112,11 +112,12 @@ PASS. No violations, so *Complexity Tracking* is empty.
 | 5 | Shared error format | ✅ RFC 9457 Problem Details, project-wide | `docs/architecture.md` §9; R9 |
 | 6 | New dependencies | ✅ springdoc-openapi, ArchUnit, Vitest + React Testing Library, Playwright | R12 |
 | 7 | Rate-limit semantics | ✅ *Approved with changes*: the email limit is keyed per email + IP; a success resets the email + IP count but never the per-IP count; unknown emails are counted identically; `X-Forwarded-For` is trusted only from configured proxies; failed-attempt rows are deleted after 24 h. | spec FR-006 and NFR-003; R7; R8 |
+| 8 | 403 test deviation (constitution §VII) | ✅ Approved by the project owner on 2026-12-04. The backend has no role-restricted endpoint in this feature, so there is no "unauthorized" case to return `403` for. 401 tests cover unauthenticated access, and the Next.js CSRF guard's `403` is tested in US4. Role-based `403` tests come with the first admin endpoint. | This row; Constitution Check row VII |
 
 ## Request Flows
 
 **Login** (`POST /api/v1/auth/login`, public):
-1. The controller validates the `LoginRequest` (400 on failure; not counted).
+1. The controller validates the `LoginRequest` (400 on failure; not counted). The email is trimmed **before** its format and length checks. The password is never trimmed or altered; any non-empty string passes validation, so an all-whitespace password reaches the credential check and gets the normal 401.
    `ClientIpResolver` works out the client IP using the trusted-proxy rules (R8). The
    controller passes the email, password and IP to `AuthenticationService`.
 2. Normalize the email (R5).
@@ -163,7 +164,7 @@ PASS. No violations, so *Complexity Tracking* is empty.
    the backend returns 401.
 5. Backend 401 and 429 responses are passed to the page as generic messages.
 
-**Deviation: X-Forwarded-For handling** (approved in the task review, 2026-12-04; task T055).
+**Deviation: X-Forwarded-For handling** (approved in the task review, 2026-12-04; task T056).
 The plan originally said the Next.js Route Handler appends the browser's IP to
 `X-Forwarded-For`. It forwards the incoming header **unchanged** instead, because:
 - Next.js Route Handlers have no reliable access to the TCP peer address. `request.ip` was
@@ -246,13 +247,15 @@ backend/
 ├── src/main/java/com/ainative/ecommerce/
 │   ├── EcommerceApplication.java
 │   ├── common/
-│   │   └── error/                 # RFC 9457 @RestControllerAdvice, shared problem types
+│   │   ├── error/                 # RFC 9457 @RestControllerAdvice, shared problem types
+│   │   ├── config/                # Clock bean
+│   │   └── web/                   # RequestIdFilter (MDC requestId + X-Request-Id header)
 │   └── auth/                      # Authentication module
-│       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs
+│       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs; Role (public)
 │       ├── application/           # AuthenticationService (public interface + impl),
 │       │                          # LoginRateLimiter, SessionTokenService, EmailNormalizer,
 │       │                          # LoginAttemptRetentionTask (@Scheduled)
-│       ├── domain/                # User, AuthSession, LoginAttempt entities; Role, AccountStatus
+│       ├── domain/                # User, AuthSession, LoginAttempt entities (public); AccountStatus
 │       ├── infrastructure/        # Spring Data JPA repositories
 │       └── security/              # SecurityConfig, BearerTokenAuthenticationFilter,
 │                                  # AuthenticatedUser principal, ClientIpResolver,
@@ -270,6 +273,7 @@ backend/
 frontend/
 ├── package.json
 ├── src/app/
+│   ├── page.tsx                   # Home: "session cookie present" state + LogoutButton
 │   ├── login/page.tsx             # Login page
 │   └── api/auth/
 │       ├── login/route.ts         # Server-side: CSRF guard, calls backend, sets __Host-session

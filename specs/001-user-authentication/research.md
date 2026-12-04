@@ -388,7 +388,10 @@ This is listed as an open item, to raise when NFR-007 load conditions are define
 
 **Decision**:
 - Log each login outcome at `INFO` with these fields: outcome (`SUCCESS`, `FAILURE`,
-  `RATE_LIMITED`), user id (only on success), client IP, and request id.
+  `RATE_LIMITED`), user id (only on success), client IP, and request id. The request id is
+  a server-generated UUID that `RequestIdFilter` puts in the logging context (`MDC` key
+  `requestId`) and returns as the `X-Request-Id` response header. Incoming values are
+  ignored.
 - **Never log** passwords, raw tokens, token hashes, or the supplied email on failure.
   Logging the email on failure would build a list of which emails were probed.
 - This follows constitution §VII ("Logs contain no passwords, tokens, or secrets") and

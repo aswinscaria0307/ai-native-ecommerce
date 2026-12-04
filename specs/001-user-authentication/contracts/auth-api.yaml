@@ -18,6 +18,8 @@ info:
     - The client IP used for rate limiting is the connection address. `X-Forwarded-For`
       is honored only when the request comes from a configured trusted proxy.
     - Production traffic is HTTPS only (NFR-002).
+    - Every response carries an `X-Request-Id` header, a server-generated UUID that also
+      appears in the server logs. Any incoming value is ignored.
 
 servers:
   - url: /api/v1
@@ -100,17 +102,19 @@ components:
       properties:
         email:
           type: string
-          format: email
-          maxLength: 254
-          description: Trimmed and lowercased on the server before lookup.
+          description: |
+            Surrounding spaces are allowed. The server trims the value first, then requires
+            a well-formed email address of at most 254 characters, and lowercases it for
+            lookup. Example: " Jane@Shop.com " matches the account "jane@shop.com".
         password:
           type: string
           format: password
           minLength: 1
           maxLength: 256
           description: |
-            Passwords longer than 72 UTF-8 bytes can never match (a BCrypt limit). They get
-            the generic 401, not a 400.
+            Any non-empty string. Never trimmed or altered, so an all-whitespace password
+            fails with the generic 401, not a 400. Passwords longer than 72 UTF-8 bytes can
+            never match (a BCrypt limit), and they also get the generic 401.
 
     LoginResponse:
       type: object

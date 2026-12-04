@@ -141,9 +141,9 @@ retention rule limits exposure. The 15-minute window is all that's needed for co
 
 | Type | Kind | Purpose |
 |---|---|---|
-| `Role` | enum | `CUSTOMER`, `ADMIN` |
+| `Role` | enum | `CUSTOMER`, `ADMIN`. Lives in the public `auth.api` package, because `AuthenticatedUser` exposes it to other modules. |
 | `AccountStatus` | enum | `ACTIVE`, `DISABLED` |
-| `LoginRequest` | request DTO | `email` (required, not blank, ≤ 254 chars, email format), `password` (required, not blank, ≤ 256 chars at the HTTP layer; the 72-byte BCrypt rule is applied in the service, R4) |
+| `LoginRequest` | request DTO | `email`: **trimmed first**; then required, not blank, ≤ 254 chars, email format, with the checks applied to the trimmed value. `password`: required, **non-empty** (min length 1), ≤ 256 chars at the HTTP layer. It is **never trimmed or altered**, so an all-whitespace password passes validation and fails at the credential check with the normal generic `401`. The 72-byte BCrypt rule is applied in the service (R4). |
 | `LoginResponse` | response DTO | `token`, `tokenType` (`"Bearer"`), `expiresAt`, `role` |
 | `AuthenticatedUser` | security principal | `userId`, `role`, `sessionId`. Built from the session lookup: this is how the system determines the role from a valid token (FR-004). The auth module's public view of the current user; other modules depend on this, not on entities. |
 
