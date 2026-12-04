@@ -16,21 +16,33 @@ authentication experience.
 ### Session 2026-12-04
 
 - Q: Is customer self-registration part of this feature, or a separate feature? → A: Separate feature; registration is out of scope here.
-- Q: How should the system defend against repeated failed login attempts? → A: Rate-limit per email and per IP address (5 failures per 15 minutes); excess attempts get a generic "too many attempts" error; no account lockout or account state change.
-- Q: What error does a disabled account see when the correct password is entered? → A: A specific "account disabled, contact support" message only when the password is correct; otherwise the generic authentication error.
-  - The password MUST be verified before account status is checked. The disabled-account
+- Q: How should the system defend against repeated failed login attempts? → A: Rate-limit per email and per IP address (5 failures per 15 minutes); excess attempts get a generic "too many attempts" error; no account lockout or account state change. *(Per-email scope amended by the plan review below: the limit applies per email + IP combination.)*
+- Q: What error does a disabled account see when the correct password is entered? → A: A specific "account disabled, contact support" message only when the password is correct; otherwise the generic authentication error. *(Superseded: the specific disabled-account message was dropped; see the account-status answer below.)*
+  - *(Superseded)* The password MUST be verified before account status is checked. The disabled-account
     message is returned only after a successful password check.
   - Login attempts for unregistered emails MUST take a similar time as attempts for
     registered emails (e.g., run a dummy hash comparison), so response timing does not
     reveal whether an email is registered.
   - Failed-attempt rate limiting (FR-006) applies to all login attempts, including attempts
     on disabled accounts.
-  - The disabled-account message MUST NOT state the reason the account was disabled.
-  - Known trade-off: the disabled-account response confirms that the credentials are valid.
+  - *(Superseded)* The disabled-account message MUST NOT state the reason the account was disabled.
+  - *(Superseded)* Known trade-off: the disabled-account response confirms that the credentials are valid.
     If accounts are later disabled for security or fraud reasons, those cases MUST return
     the generic authentication error instead.
-- Q: Should this login feature also serve administrators, or only customers? → A: One login for all users; each account has a role (customer or admin), and the issued token identifies the role.
+- Q: Should this login feature also serve administrators, or only customers? → A: One login for all users; each account has a role (customer or admin), and the issued token identifies the role. *(Amended by the plan review below: the system determines the role from a valid token.)*
 - Q: When a user logs out, should only the current session end, or all sessions? → A: Current session only; its token is immediately rejected by the server afterwards.
+- Q: Is the email address the unique account identifier, and is it matched regardless of case? → A: Yes; email is the unique identifier, matched case-insensitively, with leading/trailing spaces ignored.
+- Q: How should the system tell an ordinary disabled account apart from one disabled for security or fraud reasons? → A: It does not need to: account status is active or disabled, and every disabled account gets the generic authentication error (the specific disabled-account message is dropped).
+
+#### Plan review decisions (2026-12-04)
+
+- Q: What kind of token is issued, and how is the role conveyed? → A: An opaque token, stored only as a hash on the server; the system determines the user's role from a valid token (FR-004 amended; see `docs/adr/ADR-002-authentication-token-strategy.md`).
+- Q: How long is a token valid? → A: 8 hours from login (absolute lifetime); there is no refresh.
+- Q: What happens to tokens already issued when an account is disabled? → A: The server rejects them from the moment the account is disabled (FR-003 amended).
+- Q: How is the per-email rate limit scoped, and is it ever reset? → A: It applies per email + IP combination, so attempts from other IP addresses cannot block a victim's email. A successful login resets the failure count for that email + IP combination. The per-IP failure count is never reset by a successful login.
+- Q: Are unregistered emails rate-limited the same way as registered ones? → A: Yes; failures on unregistered emails are counted and limited identically (NFR-003).
+- Q: Which client IP address is used for rate limiting? → A: The connection's address; a forwarded client address (`X-Forwarded-For`) is used only when the request comes from a configured trusted proxy.
+- Q: How long are failed-attempt records kept? → A: Records older than 24 hours are deleted.
 
 ## 3. Target Users
 
@@ -45,37 +57,39 @@ The system shall allow registered users (customers and
 administrators) to authenticate using their email and
 password.
 
+- Email is the unique account identifier.
+- Email matching shall be case-insensitive and shall
+  ignore leading and trailing spaces. No two accounts may
+  have emails that differ only by case or surrounding
+  spaces.
+- The email + IP rate limit (FR-006) shall use the same
+  matching, so differently cased forms of one email count
+  as one address.
+
 ### FR-002: Invalid Credentials
 The system shall reject invalid login credentials
 and return a generic authentication error.
 
 ### FR-003: Disabled Accounts
-The system shall prevent disabled accounts
-from successfully authenticating. When the correct
-password is supplied for a disabled account, the system
-shall return a specific "account disabled, contact
-support" error. When an incorrect password is supplied
-for a disabled account, the system shall return the same
-generic authentication error as FR-002.
+Each account shall have a status of either active or
+disabled. The system shall prevent disabled accounts
+from successfully authenticating. Login attempts on a
+disabled account shall receive the same generic
+authentication error as FR-002, whether or not the
+supplied password is correct.
 
-- The system shall verify the password before checking
-  account status. The disabled-account error shall be
-  returned only after a successful password check.
-- The disabled-account error shall not state the reason
-  the account was disabled.
-- Accounts disabled for security or fraud reasons shall
-  receive the generic authentication error (FR-002), not
-  the disabled-account error.
-
-Known trade-off: the disabled-account error confirms
-that the supplied credentials are valid. This is accepted
-for ordinary disabled accounts; the security/fraud
-exception above limits the exposure.
+- Tokens issued before an account was disabled shall be
+  rejected by the server once the account is disabled.
 
 ### FR-004: Authentication Token
 The system shall issue a valid authentication
-token after successful authentication. The token
-shall identify the authenticated user's role.
+token after successful authentication. The system
+shall determine the authenticated user's role from a
+valid token.
+
+- A token shall be valid for 8 hours from issue
+  (absolute lifetime). There is no token refresh; after
+  expiry the user must log in again.
 
 ### FR-005: Logout
 The system shall allow authenticated users
@@ -86,15 +100,30 @@ active.
 
 ### FR-006: Login Rate Limiting
 The system shall limit failed login attempts to 5 per
-15 minutes per email address and 5 per 15 minutes per
-IP address. Attempts beyond the limit shall be rejected
-with a generic "too many attempts" error, without
-locking the account or changing its state. The limit
-shall apply identically to registered and unregistered
-email addresses (see NFR-003). The limit shall apply to
-all login attempts, including attempts on disabled
-accounts; a disabled-account attempt counts as a failed
-attempt even when the password is correct.
+15 minutes per email address and IP address combination,
+and 5 per 15 minutes per IP address. Attempts beyond
+either limit shall be rejected with a generic "too many
+attempts" error, without locking the account or
+changing its state.
+
+- The per-email limit applies to each email + IP address
+  combination, so failures from other IP addresses do
+  not block the email.
+- A successful login resets the failure count for that
+  email + IP address combination. A successful login
+  never resets the per-IP failure count.
+- The limits shall apply identically to registered and
+  unregistered email addresses (see NFR-003): failures on
+  unregistered emails are counted and limited the same
+  way.
+- The limits shall apply to all login attempts, including
+  attempts on disabled accounts; a disabled-account
+  attempt counts as a failed attempt even when the
+  password is correct.
+- The client IP address shall be the connection's
+  address. A forwarded client address (e.g.,
+  `X-Forwarded-For`) shall be used only when the request
+  comes from a configured trusted proxy.
 
 ### FR-007: User Roles
 Each account shall have exactly one role: customer or
@@ -112,45 +141,57 @@ using HTTPS in production.
 
 ### NFR-003: Privacy
 Authentication errors shall not reveal
-whether an email address is registered. The only
-exception is the disabled-account error in FR-003, which
-is returned only when the correct password is supplied.
-Login attempts for unregistered emails shall take a
+whether an email address is registered, or whether an
+account is disabled. Login attempts for unregistered emails shall take a
 similar time as attempts for registered emails (e.g., by
 running a dummy hash comparison), so response timing does
 not reveal whether an email address is registered.
+
+- Records of failed login attempts shall be deleted
+  once they are older than 24 hours.
 
 ## 6. Acceptance Criteria
 
 - Valid credentials result in successful login.
 - Invalid credentials are rejected.
 - Disabled accounts cannot log in.
-- A disabled account with the correct password receives the
-  "account disabled, contact support" error; with an incorrect
-  password it receives the generic authentication error.
-- Account status is checked only after the password is
-  verified; the disabled-account error is never returned for
-  an incorrect password.
-- The disabled-account error does not include the reason the
-  account was disabled.
-- An account disabled for security or fraud reasons receives
-  the generic authentication error, even with the correct
-  password.
+- A disabled account receives the same generic authentication
+  error as invalid credentials, with either a correct or an
+  incorrect password.
+- A token issued before an account is disabled is rejected
+  by the server after the account is disabled.
 - Attempts on disabled accounts count toward the rate limit,
   including attempts with the correct password.
 - Login attempts with unregistered emails take a similar time
   to attempts with registered emails, so timing does not
   reveal whether an email is registered.
+- Login succeeds when the email is entered with different
+  capitalization or surrounding spaces (e.g., " Jane@Shop.com "
+  for an account registered as "jane@shop.com").
+- Failed attempts using differently cased forms of one email
+  from the same IP address count toward the same email + IP
+  rate limit.
 - Successful login returns an authentication token.
-- The token issued to a customer identifies the customer role;
-  the token issued to an administrator identifies the admin role.
+- The system determines the customer role from a token
+  issued to a customer, and the admin role from a token
+  issued to an administrator.
+- A token is rejected once 8 hours have passed since it
+  was issued.
 - After logout, the logged-out session's token is rejected by
   the server; the user's other sessions remain valid.
-- After 5 failed attempts within 15 minutes for the same email
-  or IP address, further attempts are rejected with a generic
+- After 5 failed attempts within 15 minutes for the same
+  email from the same IP address, or for the same IP
+  address, further attempts are rejected with a generic
   "too many attempts" error, and the account is not locked.
+- Failed attempts on an email from one IP address do not
+  block login attempts on that email from another IP address.
+- A successful login resets the failure count for that
+  email + IP combination but not the per-IP failure count.
 - Rate-limit responses are identical for registered and
   unregistered email addresses.
+- `X-Forwarded-For` is ignored unless the request comes from
+  a configured trusted proxy.
+- Failed-attempt records older than 24 hours are deleted.
 
 ## 7. Out of Scope
 
@@ -162,7 +203,4 @@ not reveal whether an email address is registered.
 
 ## 8. Assumptions Requiring Confirmation
 
-- Email is the unique account identifier.
-- The authentication token type and lifetime
-  must be agreed during technical planning.
 - Password reset is outside this feature's scope.

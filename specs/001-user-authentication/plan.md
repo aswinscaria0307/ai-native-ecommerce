@@ -1,0 +1,277 @@
+# Implementation Plan: User Authentication
+
+**Branch**: `001-user-authentication` | **Date**: 2026-12-04 | **Spec**: [spec.md](./spec.md)
+
+**Input**: Feature specification from `/specs/001-user-authentication/spec.md`
+
+**Status**: Plan review completed on 2026-12-04. All Ask First items are approved (see
+*Approval Record*).
+
+## Summary
+
+Registered users (customers and administrators) log in with an email and password and get a
+bearer token. They can end their current session. The backend:
+- normalizes emails (trim and lowercase)
+- checks BCrypt password hashes (cost 12)
+- issues **opaque random tokens** (ADR-002) that last 8 hours with no refresh. Only their
+  SHA-256 hashes are stored, in `auth_sessions`.
+- determines the user's role from a valid token through that session lookup (FR-004)
+- rejects revoked tokens, expired tokens, and tokens of accounts disabled after login
+  (FR-003, FR-005)
+
+Failed logins are limited by a **PostgreSQL-backed sliding window** with two limits (FR-006):
+- 5 per 15 minutes for each **email + IP** pair, reset by a successful login from that pair
+- 5 per 15 minutes for each **IP**, never reset
+
+The client IP comes from `X-Forwarded-For` only when the request arrives through a
+configured trusted proxy. Failed-attempt records are deleted after 24 hours.
+
+Every failure returns the same RFC 9457 Problem Details body. Failures run the same single
+BCrypt comparison, using a dummy hash when the email is unknown, so neither the content nor
+the timing of a response reveals whether an account exists or is disabled.
+
+The Next.js frontend provides a login page and a logout action.
+- Its server-side Route Handlers keep the token in a `__Host-session` cookie that is
+  `HttpOnly`, `Secure` and `SameSite=Strict`.
+- They protect every route that changes state with an Origin check and a JSON-only content
+  type check, which together guard against CSRF.
+
+Design details: [research.md](./research.md) · [data-model.md](./data-model.md) ·
+[contracts/auth-api.yaml](./contracts/auth-api.yaml) · [quickstart.md](./quickstart.md) ·
+[ADR-002](../../docs/adr/ADR-002-authentication-token-strategy.md)
+
+## Technical Context
+
+**Language/Version**: Java 21 (backend); TypeScript 5.x in strict mode (frontend)
+
+**Primary Dependencies**:
+- **Backend**: Spring Boot 3.x (starters `web`, `security`, `data-jpa` and `validation`),
+  Flyway, PostgreSQL JDBC driver, and springdoc-openapi.
+- **Frontend**: Next.js (App Router), React, Tailwind CSS.
+
+**Storage**: PostgreSQL (ADR-001). Schema managed by Flyway versioned migrations, and
+accessed through Spring Data JPA repositories.
+
+**Testing**:
+- Backend: JUnit 5, Mockito, Spring Boot Test (MockMvc), Testcontainers PostgreSQL,
+  ArchUnit.
+- Frontend: Vitest + React Testing Library, and Playwright for end-to-end tests.
+
+**Target Platform**: Linux server (backend JVM); Node.js 20+ server (Next.js); modern
+browsers (client)
+
+**Project Type**: Web application, with a separate frontend and backend in a modular
+monolith (architecture §3)
+
+**Performance Goals**: The spec and requirements give none for authentication. None are
+invented here (research R13). Login latency is dominated by BCrypt cost 12 (about 250 ms),
+and every lookup uses an index.
+
+**Constraints**:
+- Responses must not reveal whether an account exists or is disabled, in content or
+  timing (NFR-003).
+- No plaintext passwords or tokens are stored or logged.
+- Failed-attempt records are kept for at most 24 hours.
+- HTTPS in production (verification deferred; see below).
+- Secrets come from environment variables only.
+
+**Scale/Scope**: No scale targets are defined (open item). The design works across several
+backend instances because all shared state is in PostgreSQL. Scope: 2 backend endpoints,
+3 tables, 2 Next.js Route Handlers, 1 page and 1 logout action.
+
+There are no unresolved unknowns. Every decision is in [research.md](./research.md) and
+marked ✅ Approved.
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+| # | Principle | Status | Evidence |
+|---|---|---|---|
+| I | Spec-driven development | ✅ Pass | `spec.md` is clarified and amended with the plan-review decisions (FR-003, FR-004, FR-006, NFR-003). This plan traces to FR-001–FR-007 and NFR-001–NFR-003. `tasks.md` is next. |
+| II | Technology stack | ✅ Pass | Next.js, React, TypeScript and Tailwind; Java 21 and Spring Boot; PostgreSQL only; Git and GitHub. |
+| III | Architecture | ✅ Pass | Separate `frontend/` and `backend/`. The `auth` module owns its tables. Controllers only delegate. Other modules see only `AuthenticatedUser` and the auth service interface. Boundaries are enforced by ArchUnit tests. The frontend has no database access. |
+| IV | Coding standards | ✅ Pass | Controller, service and repository layers with constructor injection. Request DTOs use Bean Validation and `@Valid`. TypeScript strict mode. Lint runs in CI. |
+| V | API standards | ✅ Pass | REST, `POST` for state changes, and the status codes 200, 204, 400, 401 and 429. RFC 9457 Problem Details as the shared error format, now in `docs/architecture.md` §9. springdoc generates the OpenAPI document, which is checked against `contracts/auth-api.yaml`. DTOs only, never entities. |
+| VI | Database standards | ✅ Pass | Flyway migrations; foreign keys, `NOT NULL`, `CHECK` and `UNIQUE` constraints; BCrypt hashes only. Session creation and the success reset run in one transaction. Failure records use their own transaction (R7). New tables only, so no existing data is affected. |
+| VII | Security standards | ✅ Pass | The backend returns 401 for unauthenticated requests (tested). The Next.js Route Handlers return 403 for CSRF rejections (tested). The backend has no role-restricted endpoint yet, so role-based 403 tests come with the first admin endpoint. Secrets come from environment variables. Tokens are stored only as hashes. Logs contain no passwords, tokens or failed emails (R14). HTTPS verification is deferred (see below). |
+| VIII | Testing standards | ✅ Pass | Unit tests for every service with logic. Testcontainers integration tests for every endpoint and acceptance criterion (quickstart §3). A Playwright end-to-end test covers the login and logout journey. |
+| Gov. | Ask First items | ✅ Approved | Recorded in the *Approval Record* below, in spec Clarifications → *Plan review decisions*, and in ADR-002. |
+
+**Gate result (pre-research)**: PASS. **Gate result (post-design, after plan review)**:
+PASS. No violations, so *Complexity Tracking* is empty.
+
+## Approval Record (plan review, 2026-12-04)
+
+| # | Item | Decision | Where recorded |
+|---|---|---|---|
+| 1 | Token strategy | ✅ Opaque token with hashed server-side storage. FR-004 amended to "The system shall determine the authenticated user's role from a valid token." | spec FR-004; ADR-002; R1 |
+| 2 | Token lifetime | ✅ 8 hours, absolute, no refresh | spec FR-004 and Clarifications; R2 |
+| 3 | Frontend token handling | ✅ `HttpOnly` cookie set by a Next.js server route. Specified as `__Host-session` with `Secure` and `SameSite=Strict`. CSRF protection uses the Origin check and JSON-only content type on every route that changes state. | R3; ADR-002 |
+| 4 | Disabled users' live sessions | ✅ FR-003 amended: existing tokens are rejected once the account is disabled. Acceptance scenario A18 added. | spec FR-003 and §6; R11 |
+| 5 | Shared error format | ✅ RFC 9457 Problem Details, project-wide | `docs/architecture.md` §9; R9 |
+| 6 | New dependencies | ✅ springdoc-openapi, ArchUnit, Vitest + React Testing Library, Playwright | R12 |
+| 7 | Rate-limit semantics | ✅ *Approved with changes*: the email limit is keyed per email + IP; a success resets the email + IP count but never the per-IP count; unknown emails are counted identically; `X-Forwarded-For` is trusted only from configured proxies; failed-attempt rows are deleted after 24 h. | spec FR-006 and NFR-003; R7; R8 |
+
+## Request Flows
+
+**Login** (`POST /api/v1/auth/login`, public):
+1. The controller validates the `LoginRequest` (400 on failure; not counted).
+   `ClientIpResolver` works out the client IP using the trusted-proxy rules (R8). The
+   controller passes the email, password and IP to `AuthenticationService`.
+2. Normalize the email (R5).
+3. **Rate-limit check**, over the last 15 minutes:
+   - failures for this (email, IP) pair where `pair_reset_at IS NULL`;
+   - all failures for this IP.
+
+   If either count is 5 or more, return 429 without checking the password. Registered and
+   unregistered emails are treated identically.
+4. Load the user by normalized email.
+5. Run exactly one BCrypt comparison: against the stored hash, or against the dummy hash
+   for an unknown email or a password over 72 bytes (R4, R6).
+6. If the password doesn't match, the user is unknown, or the status is `DISABLED`: record
+   the failure (`REQUIRES_NEW`) and return the generic 401.
+7. Otherwise, in **one transaction**:
+   - create an `auth_sessions` row with the token hash and `expires_at = now + 8 h`;
+   - set `pair_reset_at = now()` on this (email, IP) pair's rows that aren't yet reset.
+
+   Return 200 with the token, `tokenType`, `expiresAt` and `role`, plus
+   `Cache-Control: no-store`.
+
+**Authenticated request / logout** (`POST /api/v1/auth/logout`, Bearer):
+1. The security filter takes the Bearer token, hashes it, and looks up the session. The
+   session must be not revoked and not expired, and its user must be `ACTIVE`. If not, the
+   entry point returns 401 Problem Details with `WWW-Authenticate: Bearer`.
+2. The filter builds `AuthenticatedUser(userId, role, sessionId)`. This is how the role is
+   determined from the token (FR-004).
+3. The controller passes the `sessionId` to `AuthenticationService.logout`. The service sets
+   `revoked_at = now()` on **that session only** and returns 204.
+
+**Frontend Route Handlers** (`POST /api/auth/login`, `POST /api/auth/logout` in Next.js):
+1. **CSRF guard** (shared helper, runs first):
+   - `Origin`, or the origin taken from `Referer` when `Origin` is missing, must equal
+     `APP_ORIGIN`. Otherwise return 403 Problem Details.
+   - `Content-Type` must be `application/json`. Otherwise return 415.
+2. Call the backend on the server side. Append the browser's IP to `X-Forwarded-For`; the
+   Next.js server is listed in the backend's `AUTH_TRUSTED_PROXIES`.
+3. **Login success**: set the cookie
+   `__Host-session=<token>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<seconds until expiresAt>`.
+   Return the role and expiry to the page, **never the token**.
+4. **Logout**: call the backend logout API with the cookie's token as a Bearer header, then
+   clear the cookie (`Max-Age=0` with the same attributes). The cookie is cleared even if
+   the backend returns 401.
+5. Backend 401 and 429 responses are passed to the page as generic messages.
+
+**Retention** (scheduled task in the auth module, hourly): delete `login_attempts` rows with
+`attempted_at < now − 24 h` (R7).
+
+## Testing Approach
+
+| Level | Tool | Scope |
+|---|---|---|
+| Unit | JUnit 5 and Mockito, with an injected `Clock` | `EmailNormalizer`; `ClientIpResolver` (untrusted source ignores `X-Forwarded-For`, right-to-left walk, forged left-most entry, invalid entries, IPv6); `AuthenticationService` (every branch, plus one `matches` call on every failure path, R6); `LoginRateLimiter` (both limits, window boundaries, which failures count, pair reset doesn't affect the per-IP count); `SessionTokenService` (token length and entropy source, hashing); expiry using a fixed `Clock`. |
+| Integration | Spring Boot Test, MockMvc and **Testcontainers PostgreSQL** (a single container shared through a base class) | Every scenario A1–A20 in [quickstart.md](./quickstart.md#3-acceptance-scenarios): status codes, byte-identical 401 and 429 bodies, database state (hashes only, status unchanged after the rate limit, `pair_reset_at` set on success), the disabled-after-login rejection (A18), 8-hour expiry (A19), retention deletion (A13d), Flyway migrations on a real PostgreSQL, constraint checks, and a log-capture assertion that no secrets are logged. |
+| Contract | Integration test | The generated `/v3/api-docs` includes both endpoints with the schemas and status codes in `contracts/auth-api.yaml`. |
+| Architecture | ArchUnit | Controllers depend only on services and DTOs. Repositories and entities in `auth` aren't used outside `auth`. No `common` → feature-module dependencies. |
+| Frontend unit | Vitest + React Testing Library | Login form messages for 400, 401 and 429; Route Handlers set the cookie with every required attribute (A21); the CSRF guard rejects a foreign or missing Origin with 403 and a non-JSON body with 415 (A22, A23); logout clears the cookie; the token never appears in a response body sent to the browser. |
+| End-to-end | Playwright | Critical journey: log in → see the logged-in state → log out → a protected request fails. |
+
+## Deferred Verification
+
+| Requirement | Why deferred | When / how it will be verified |
+|---|---|---|
+| **NFR-002 (HTTPS in production)** | TLS termination belongs to the deployment architecture, which is still undecided (architecture §14). It can't be verified in local or CI test environments. | Add to the deployment checklist. When the deployment ADR is written: check that HTTP is redirected or refused, that HSTS is set, and that the `__Host-session` cookie is sent only over HTTPS. Report it as **not executed** in every completion report until then. |
+| Trusted-proxy configuration in real environments | `AUTH_TRUSTED_PROXIES` values depend on the deployment topology (the Next.js server and any edge proxy). | The resolver logic is unit- and integration-tested now. Check per-environment values at deployment. |
+
+## Open Issues (recorded at the reviewer's direction; not blocking)
+
+1. **Rate-limit thresholds overlap** (R7): with both limits at 5 per 15 minutes, the
+   per-IP limit always triggers no later than the email + IP limit. The email + IP limit
+   therefore never fires on its own, and the success reset has no visible effect for a
+   user on a single IP. Users behind shared NAT also share the per-IP budget. The two
+   limits are configured separately, so tuning needs only a spec amendment to FR-006 and a
+   configuration change.
+2. **Distributed guessing**: keying the email limit by IP means guesses against one
+   account spread across many IPs aren't limited per account. This is mitigated by BCrypt
+   cost and the per-IP limit. MFA is out of scope.
+3. **Scheduled retention task**: it uses Spring `@Scheduled`, not a job framework. It must
+   be revisited when the "background job processing" decision (architecture §14) is made.
+4. No performance or scale targets for authentication (R13).
+5. Cleanup of expired and revoked `auth_sessions` rows isn't defined (ADR-002
+   consequences).
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/001-user-authentication/
+├── spec.md              # Approved, clarified specification (amended in plan review)
+├── plan.md              # This file
+├── research.md          # Phase 0: decisions R1–R14
+├── data-model.md        # Phase 1: users, auth_sessions, login_attempts
+├── quickstart.md        # Phase 1: validation guide, acceptance scenarios
+├── contracts/
+│   └── auth-api.yaml    # Phase 1: OpenAPI 3.1 contract for login and logout
+└── tasks.md             # Phase 2 (/speckit-tasks; not created here)
+
+docs/adr/ADR-002-authentication-token-strategy.md   # Token strategy decision
+```
+
+### Source Code (repository root)
+
+The repository has no application code yet. This feature creates the initial structure.
+
+```text
+backend/
+├── pom.xml
+├── src/main/java/com/ainative/ecommerce/
+│   ├── EcommerceApplication.java
+│   ├── common/
+│   │   └── error/                 # RFC 9457 @RestControllerAdvice, shared problem types
+│   └── auth/                      # Authentication module
+│       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs
+│       ├── application/           # AuthenticationService (public interface + impl),
+│       │                          # LoginRateLimiter, SessionTokenService, EmailNormalizer,
+│       │                          # LoginAttemptRetentionTask (@Scheduled)
+│       ├── domain/                # User, AuthSession, LoginAttempt entities; Role, AccountStatus
+│       ├── infrastructure/        # Spring Data JPA repositories
+│       └── security/              # SecurityConfig, BearerTokenAuthenticationFilter,
+│                                  # AuthenticatedUser principal, ClientIpResolver,
+│                                  # ProblemDetail entry point
+├── src/main/resources/
+│   ├── application.yml            # References env vars only
+│   └── db/migration/              # V1__create_users.sql, V2__create_auth_sessions.sql,
+│                                  # V3__create_login_attempts.sql
+└── src/test/java/com/ainative/ecommerce/
+    ├── auth/unit/
+    ├── auth/integration/          # Testcontainers-based API + persistence tests
+    ├── support/                   # Shared PostgreSQL Testcontainer base class, fixtures
+    └── architecture/              # ArchUnit rules
+
+frontend/
+├── package.json
+├── src/app/
+│   ├── login/page.tsx             # Login page
+│   └── api/auth/
+│       ├── login/route.ts         # Server-side: CSRF guard, calls backend, sets __Host-session
+│       └── logout/route.ts        # Server-side: CSRF guard, calls backend, clears cookie
+├── src/components/auth/           # LoginForm, LogoutButton (reusable)
+├── src/lib/api/                   # Server-only backend API client (adds X-Forwarded-For)
+├── src/lib/security/              # CSRF guard (Origin + content-type), session cookie helpers
+└── tests/ , e2e/                  # Vitest unit tests, Playwright e2e
+```
+
+**Structure Decision**: The repository has a separate `backend/` (Spring Boot modular
+monolith) and `frontend/` (Next.js), as in architecture §1 and §3.
+
+Inside the backend, each business module is a top-level package (`auth` now; `product`,
+`cart` and so on later), split into `api`, `application`, `domain`, `infrastructure` and
+`security` layers. Cross-cutting code lives in `common`.
+
+The base package `com.ainative.ecommerce` and the Maven build are proposals (R12). A reviewer
+can change them without affecting the design.
+
+## Complexity Tracking
+
+No constitution violations. Nothing to justify.

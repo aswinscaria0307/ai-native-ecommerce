@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: AI-Native E-Commerce — Authentication API
+  version: 1.0.0
+  description: |
+    Login and logout endpoints for feature 001-user-authentication.
+
+    Contract rules:
+    - Every error response uses RFC 9457 Problem Details (`application/problem+json`).
+    - Every authentication failure (unknown email, wrong password, disabled account,
+      over-length password) returns the **same** 401 response: status, headers, and body.
+      The response never reveals whether an email is registered or whether an account
+      is disabled (FR-002, FR-003, NFR-003).
+    - Every rate-limited attempt returns the **same** 429 response, whether or not the
+      email is registered (FR-006).
+    - Tokens are opaque (ADR-002). The server determines the user's role from a valid
+      token (FR-004). Tokens expire 8 hours after issue, with no refresh.
+    - The client IP used for rate limiting is the connection address. `X-Forwarded-For`
+      is honored only when the request comes from a configured trusted proxy.
+    - Production traffic is HTTPS only (NFR-002).
+
+servers:
+  - url: /api/v1
+
+tags:
+  - name: Authentication
+
+paths:
+  /auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Authenticate with email and password and receive a bearer token.
+      description: |
+        The email is matched case-insensitively, ignoring leading and trailing spaces (FR-001).
+        Two rate limits are checked before the credentials (FR-006): 5 failures per 15 minutes
+        for each email + IP address combination, and 5 failures per 15 minutes for each IP
+        address. A successful login resets the email + IP count, never the per-IP count.
+        Unregistered emails are counted and limited exactly like registered ones.
+      security: []        # public endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: " Jane@Shop.com "
+              password: "correct horse battery staple"
+      responses:
+        '200':
+          description: Authentication succeeded.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: "q7Vb3mJx0f6sYc1Zt9wK2pLrN8eHdUa4oGiB5TyMvXQ"
+                tokenType: Bearer
+                expiresAt: "2026-12-04T18:30:00Z"
+                role: CUSTOMER
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: End the current session.
+      description: |
+        Revokes only the session tied to the presented token. The server rejects that token
+        immediately after this call. The user's other sessions stay valid (FR-005).
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: The session was revoked. No content.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque session token returned by `POST /auth/login`.
+
+  schemas:
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Trimmed and lowercased on the server before lookup.
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 256
+          description: |
+            Passwords longer than 72 UTF-8 bytes can never match (a BCrypt limit). They get
+            the generic 401, not a 400.
+
+    LoginResponse:
+      type: object
+      required: [token, tokenType, expiresAt, role]
+      properties:
+        token:
+          type: string
+          description: "Opaque bearer token (base64url, 43 characters). Send it as `Authorization: Bearer <token>`."
+        tokenType:
+          type: string
+          const: Bearer
+        expiresAt:
+          type: string
+          format: date-time
+          description: Absolute expiry time (UTC), 8 hours after issue. There is no refresh.
+        role:
+          $ref: '#/components/schemas/Role'
+
+    Role:
+      type: string
+      enum: [CUSTOMER, ADMIN]
+
+    ProblemDetail:
+      type: object
+      description: RFC 9457 Problem Details. The project-wide error structure.
+      required: [type, title, status]
+      properties:
+        type:   { type: string, format: uri-reference }
+        title:  { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+
+    ValidationProblemDetail:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetail'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field:   { type: string }
+                  message: { type: string }
+
+  responses:
+    ValidationError:
+      description: The request body is missing, malformed, or fails validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblemDetail'
+          example:
+            type: "about:blank"
+            title: Bad Request
+            status: 400
+            detail: Request validation failed.
+            instance: /api/v1/auth/login
+            errors:
+              - field: email
+                message: must be a well-formed email address
+
+    AuthenticationFailed:
+      description: |
+        Generic authentication failure. The response is identical for an unknown email, a wrong
+        password, a disabled account (whether or not the password is correct), and an over-length
+        password.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: "about:blank"
+            title: Unauthorized
+            status: 401
+            detail: Invalid email or password.
+            instance: /api/v1/auth/login
+
+    TooManyAttempts:
+      description: |
+        Rate limit exceeded: 5 failures in 15 minutes for this email from this IP address,
+        or for this IP address.
+        The account is not locked or changed. The body is identical for registered and
+        unregistered emails. The response has no Retry-After header, because the spec
+        does not ask for one.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: "about:blank"
+            title: Too Many Requests
+            status: 429
+            detail: Too many attempts. Please try again later.
+            instance: /api/v1/auth/login
+
+    Unauthenticated:
+      description: The bearer token is missing, malformed, unknown, expired (8 hours after issue), or revoked, or belongs to an account that has since been disabled (FR-003).
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, example: Bearer }
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: "about:blank"
+            title: Unauthorized
+            status: 401
+            detail: Authentication required.
+            instance: /api/v1/auth/logout

@@ -28,10 +28,12 @@ database.
 - Java 21
 - Spring Boot
 - Spring Security
+- Spring Data JPA (repository layer)
 - REST APIs
 
 ### Database
 - PostgreSQL
+- Flyway (versioned schema migrations)
 
 ### Version Control
 - Git
@@ -200,13 +202,21 @@ The standard request flow shall be:
 - Validate request data.
 - Document API contracts using OpenAPI.
 - Apply API versioning when required.
+- Return every error response as RFC 9457
+  Problem Details (`application/problem+json`),
+  using Spring's `ProblemDetail` support and one
+  shared exception handler. Validation errors add
+  an `errors` array of `{field, message}` entries.
 
 ## 10. Database Standards
 
 - PostgreSQL shall be the primary database.
 - Use relational constraints and indexes
   where appropriate.
-- Use database migration tooling.
+- Use database migration tooling: Flyway
+  versioned migrations, kept under source control.
+- Access the database through Spring Data JPA
+  repositories in the backend persistence layer.
 - Apply transactions to critical operations.
 - Avoid direct database access from the frontend.
 - Avoid exposing internal database entities
@@ -258,7 +268,8 @@ The application shall support:
 The following decisions require detailed
 planning before implementation:
 
-- Authentication token strategy and lifecycle.
+- Authentication token strategy and lifecycle
+  (decided: see ADR-002).
 - Payment provider selection.
 - AI provider and model selection.
 - Caching strategy.
