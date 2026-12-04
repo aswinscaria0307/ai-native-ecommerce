@@ -1,7 +1,7 @@
 {
   "integration": "claude",
   "version": "1.4.7",
-  "installed_at": "2026-12-04T15:25:08.211421+00:00",
+  "installed_at": "2026-12-04T16:23:07.651741+00:00",
   "files": {
     ".claude/skills/speckit-analyze/SKILL.md": "f5087a94aa4f2eb6bec7ecab985e7886669f64ea3bd0da192a284bd52f31cee8",
     ".claude/skills/speckit-clarify/SKILL.md": "ec28e72c56d6721d529e2072e205006aec58bece5f18f69a2daae1e47f6a1136",
