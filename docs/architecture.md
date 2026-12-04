@@ -193,6 +193,12 @@ The standard request flow shall be:
   in application logs.
 - Payment operations shall be verified
   through trusted provider responses or webhooks.
+- The Next.js server must never be directly
+  internet-facing; a trusted edge proxy must
+  set X-Forwarded-For. The backend trusts
+  `X-Forwarded-For` only from configured
+  trusted proxies (see ADR-002 and
+  `specs/001-user-authentication/research.md` R8).
 
 ## 9. API Standards
 

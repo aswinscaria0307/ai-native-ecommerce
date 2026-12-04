@@ -152,8 +152,9 @@ PASS. No violations, so *Complexity Tracking* is empty.
    - `Origin`, or the origin taken from `Referer` when `Origin` is missing, must equal
      `APP_ORIGIN`. Otherwise return 403 Problem Details.
    - `Content-Type` must be `application/json`. Otherwise return 415.
-2. Call the backend on the server side. Append the browser's IP to `X-Forwarded-For`; the
-   Next.js server is listed in the backend's `AUTH_TRUSTED_PROXIES`.
+2. Call the backend on the server side. Forward the incoming `X-Forwarded-For` header
+   **unchanged** (see *Deviation: X-Forwarded-For handling* below). The Next.js server and
+   the edge proxy are both listed in the backend's `AUTH_TRUSTED_PROXIES`.
 3. **Login success**: set the cookie
    `__Host-session=<token>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<seconds until expiresAt>`.
    Return the role and expiry to the page, **never the token**.
@@ -161,6 +162,23 @@ PASS. No violations, so *Complexity Tracking* is empty.
    clear the cookie (`Max-Age=0` with the same attributes). The cookie is cleared even if
    the backend returns 401.
 5. Backend 401 and 429 responses are passed to the page as generic messages.
+
+**Deviation: X-Forwarded-For handling** (approved in the task review, 2026-12-04; task T055).
+The plan originally said the Next.js Route Handler appends the browser's IP to
+`X-Forwarded-For`. It forwards the incoming header **unchanged** instead, because:
+- Next.js Route Handlers have no reliable access to the TCP peer address. `request.ip` was
+  removed from the App Router API, so the handler can't learn the browser's IP itself.
+- The trusted edge proxy in front of Next.js already appends the browser's IP to
+  `X-Forwarded-For`. When the header is forwarded unchanged, the backend's right-to-left
+  walk (research.md R8) skips the Next.js server (the connection address) and the edge proxy
+  (both trusted), and stops at the browser's IP.
+- Appending a value Next.js can't verify would add nothing, and copying a client-supplied
+  value would let users fake their IP.
+
+**Deployment constraint**: The Next.js server must never be directly internet-facing; a
+trusted edge proxy must set X-Forwarded-For. If browsers could reach Next.js directly, they
+could send their own `X-Forwarded-For`, and the backend would believe it because the
+request arrives from the trusted Next.js server.
 
 **Retention** (scheduled task in the auth module, hourly): delete `login_attempts` rows with
 `attempted_at < now − 24 h` (R7).
@@ -181,7 +199,7 @@ PASS. No violations, so *Complexity Tracking* is empty.
 | Requirement | Why deferred | When / how it will be verified |
 |---|---|---|
 | **NFR-002 (HTTPS in production)** | TLS termination belongs to the deployment architecture, which is still undecided (architecture §14). It can't be verified in local or CI test environments. | Add to the deployment checklist. When the deployment ADR is written: check that HTTP is redirected or refused, that HSTS is set, and that the `__Host-session` cookie is sent only over HTTPS. Report it as **not executed** in every completion report until then. |
-| Trusted-proxy configuration in real environments | `AUTH_TRUSTED_PROXIES` values depend on the deployment topology (the Next.js server and any edge proxy). | The resolver logic is unit- and integration-tested now. Check per-environment values at deployment. |
+| Trusted-proxy configuration in real environments | `AUTH_TRUSTED_PROXIES` values depend on the deployment topology (the Next.js server and the edge proxy). | The resolver logic is unit- and integration-tested now. At deployment, check the per-environment values, and check that the Next.js server is not directly internet-facing and is reached only through the trusted edge proxy that sets `X-Forwarded-For`. |
 
 ## Open Issues (recorded at the reviewer's direction; not blocking)
 
@@ -257,7 +275,7 @@ frontend/
 │       ├── login/route.ts         # Server-side: CSRF guard, calls backend, sets __Host-session
 │       └── logout/route.ts        # Server-side: CSRF guard, calls backend, clears cookie
 ├── src/components/auth/           # LoginForm, LogoutButton (reusable)
-├── src/lib/api/                   # Server-only backend API client (adds X-Forwarded-For)
+├── src/lib/api/                   # Server-only backend API client (forwards X-Forwarded-For unchanged)
 ├── src/lib/security/              # CSRF guard (Origin + content-type), session cookie helpers
 └── tests/ , e2e/                  # Vitest unit tests, Playwright e2e
 ```

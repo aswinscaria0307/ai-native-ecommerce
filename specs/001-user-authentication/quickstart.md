@@ -45,6 +45,14 @@ cd frontend && npm ci && npm run typecheck && npm run lint && npm test
 cd frontend && npx playwright test e2e/auth.spec.ts
 ```
 
+**CI**: `.github/workflows/ci.yml` (task T006) runs the backend and frontend checks on every
+push and pull request.
+
+> **Manual step**: the workflow alone doesn't block merges. Enable branch protection on
+> `main` in GitHub (Settings → Branches) and mark the CI checks as **required**, as
+> constitution §VIII requires ("Branch protection on `main` requires mandatory CI checks to
+> pass"). This can't be done from the repository files.
+
 **Expected**: every command exits with status 0. `mvnw verify` applies the Flyway migrations
 to a throwaway PostgreSQL container, which also checks the migrations.
 

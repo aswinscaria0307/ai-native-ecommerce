@@ -50,6 +50,45 @@ authentication experience.
 - Existing account holders
 - Administrators (same login as customers, distinguished by role)
 
+## User Stories
+
+These user stories group the functional requirements in §4 for delivery. They add no
+requirements of their own; the FRs, NFRs and acceptance criteria remain the source of truth.
+
+| Story | Priority | Requirements covered |
+|---|---|---|
+| US1 — Log in with email and password | P1 (MVP) | FR-001, FR-002, FR-003 (login), FR-004 (token issue and lifetime), FR-007, NFR-001, NFR-003 (errors and timing) |
+| US2 — Use a token, and log out | P1 | FR-003 (existing tokens), FR-004 (role from token, expiry), FR-005 |
+| US3 — Login rate limiting | P2 | FR-006, NFR-003 (identical limiting, 24-hour retention) |
+| US4 — Browser login and logout | P3 | FR-001 and FR-005 through the web interface |
+
+### US1 — Log in with email and password (P1, MVP)
+As a registered customer or administrator, I want to log in with my email and password so
+that I can access my account.
+
+**Independent test**: valid, invalid, unregistered-email and disabled-account login attempts
+behave as described in §6, without any other story in place.
+
+### US2 — Use a token, and log out (P1)
+As a logged-in user, I want my token to be accepted until I log out, it expires, or my
+account is disabled, so that my session is secure and ends when I choose.
+
+**Independent test**: tokens are accepted or rejected as described in §6 (logout, expiry,
+disabled accounts, role from token), using sessions created directly for the test.
+
+### US3 — Login rate limiting (P2)
+As the platform operator, I want repeated failed logins to be limited, so that passwords
+can't be guessed at scale and a victim can't be locked out by someone else.
+
+**Independent test**: the rate-limit, reset, trusted-proxy and retention criteria in §6.
+
+### US4 — Browser login and logout (P3)
+As a customer or administrator using a browser, I want a login page and a logout action,
+so that I can sign in and out without using the API directly.
+
+**Independent test**: a user logs in through the login page, sees the signed-in state, logs
+out, and the old session's token is then rejected by the server.
+
 ## 4. Functional Requirements
 
 ### FR-001: User Login

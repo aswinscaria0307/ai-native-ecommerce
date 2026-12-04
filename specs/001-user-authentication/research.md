@@ -103,8 +103,9 @@ shopping session and limits the exposure of a stolen token.
   `SameSite=Strict` is kept as defense in depth. Server Actions aren't used for these
   flows; if any are added later, they must apply the same Origin check.
 - **Client IP forwarding**: the backend now sees the Next.js server as the client for
-  login calls. The handler must forward the real client IP in `X-Forwarded-For`, and the
-  backend must list the Next.js server as a trusted proxy (see
+  login calls. The handler forwards the incoming `X-Forwarded-For` header unchanged (set by
+  the trusted edge proxy; see plan.md → *Deviation: X-Forwarded-For handling*), and the
+  backend must list the Next.js server and the edge proxy as trusted proxies (see
   [R8](#r8-client-ip-resolution-and-trusted-proxies--approved)).
 
 **Rationale**:
@@ -298,11 +299,17 @@ Spring's global forwarded-header handling stays **off**
 its default `internal-proxies` setting trusts all private address ranges.
 
 **Deployment requirement**: the Next.js server calls the backend login API on the server
-side (R3). It must therefore be listed in `AUTH_TRUSTED_PROXIES`, and its Route Handler
-must append the browser's client IP to `X-Forwarded-For`. If it doesn't, every user shares
-the Next.js server's IP, and the per-IP limit blocks everyone. The frontend gets the
-browser's IP from its own trusted edge proxy. That setting is part of the deferred
-deployment architecture (architecture §14), and the deployment checklist must include it.
+side (R3), so the backend sees the Next.js server as the connection address.
+- The Next.js server and the edge proxy in front of it must both be listed in
+  `AUTH_TRUSTED_PROXIES`. If they aren't, every user shares one IP, and the per-IP limit
+  blocks everyone.
+- The Next.js Route Handler forwards the incoming `X-Forwarded-For` header **unchanged**.
+  The edge proxy has already appended the browser's IP, and the right-to-left walk finds it
+  (plan.md → *Deviation: X-Forwarded-For handling*).
+- **The Next.js server must never be directly internet-facing; a trusted edge proxy must
+  set X-Forwarded-For.**
+- The exact values belong to the deferred deployment architecture (architecture §14) and
+  the deployment checklist.
 
 **Rationale**: trusting forwarded headers from any caller would let attackers fake their IP
 and get around the per-IP limit. Reading from the right means only entries added by known
