@@ -92,6 +92,10 @@ Backend:
 - Avoid storing passwords in plain text.
 - Use database migrations.
 - Use transactions for critical business operations.
+  Critical business operations are operations that create or change money
+  (payments, refunds, amounts charged), orders, or inventory (stock levels).
+  Other operations use transactions where data consistency requires it,
+  but are not critical business operations.
 
 **Verification**:
 - Every schema change is a versioned migration file under source control; no manual DDL in any
@@ -99,8 +103,8 @@ Backend:
 - Relationships are enforced with foreign keys, and required fields with NOT NULL or CHECK
   constraints.
 - No password column stores plaintext; only salted, adaptive hashes are persisted.
-- Critical business operations (e.g., order placement, payment status updates, stock changes)
-  run within a transaction boundary, and tests show they roll back on failure.
+- Critical business operations (as defined above: money, orders or inventory) run within a
+  transaction boundary, and tests show they roll back on failure.
 
 ### VII. Security Standards
 
@@ -192,4 +196,4 @@ NEVER DO:
 - **Compliance review**: every spec, plan, and PR MUST be checked against this constitution;
   deviations MUST be justified in writing and approved.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-04 | **Last Amended**: 2026-12-04
+**Version**: 1.2.0 | **Ratified**: 2026-12-04 | **Last Amended**: 2026-12-04
