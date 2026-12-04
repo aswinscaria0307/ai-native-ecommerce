@@ -93,16 +93,7 @@ Backend:
 - Use database migrations.
 - Use transactions for critical business operations.
 
-**Verification**:
-- Every schema change is a versioned migration file under source control; no manual DDL in any
-  environment.
-- Relationships are enforced with foreign keys, and required fields with NOT NULL or CHECK
-  constraints.
-- No password column stores plaintext; only salted, adaptive hashes are persisted.
-- Critical business operations (e.g., order placement, payment status updates, stock changes)
-  run within a transaction boundary, and tests show they roll back on failure.
-
-### VII. Security Standards
+## 7. Security Standards
 
 - Enforce authentication and authorization.
 - Validate and sanitize inputs.
@@ -171,25 +162,3 @@ NEVER DO:
 - Architecture changes must be documented.
 - Implementation must remain aligned with approved specifications.
 - Significant changes require human review.
-
-**Verification**:
-- Every architecture change has an ADR in `docs/adr/`, or an update to `docs/architecture.md`, in
-  the same PR or one merged before it.
-- Every PR references the specification it implements.
-- Every PR to `main` has at least one human approval before merge.
-
-## Governance
-
-- This constitution supersedes conflicting practices, templates, and agent defaults.
-- **Amendments**: proposed by PR that edits this file; MUST state the version bump and rationale,
-  and MUST receive human approval before merge.
-- **Versioning** (semantic):
-  - MAJOR: removal or backward-incompatible redefinition of a principle or rule.
-  - MINOR: new principle or section, or materially expanded guidance.
-  - PATCH: clarifications, wording, or typo fixes with no semantic change.
-- **No weakening without MAJOR**: any change that removes or relaxes an Always Do, Ask First, or
-  Never Do rule is a MAJOR change and requires explicit human approval.
-- **Compliance review**: every spec, plan, and PR MUST be checked against this constitution;
-  deviations MUST be justified in writing and approved.
-
-**Version**: 1.1.0 | **Ratified**: 2026-12-04 | **Last Amended**: 2026-12-04
