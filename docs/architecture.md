@@ -213,6 +213,13 @@ The standard request flow shall be:
   using Spring's `ProblemDetail` support and one
   shared exception handler. Validation errors add
   an `errors` array of `{field, message}` entries.
+- Business modules signal API errors by throwing
+  exceptions that extend the shared `ApiException`
+  base type (in the `common.error` package), which
+  carries the HTTP status, title and detail. The
+  shared exception handler handles `ApiException`
+  and never references feature-module classes, so
+  shared code never depends on business modules.
 
 ## 10. Database Standards
 

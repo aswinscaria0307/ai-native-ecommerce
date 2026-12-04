@@ -323,6 +323,11 @@ Spring Boot 3 supports it natively through `ProblemDetail` and
 package maps exceptions to problem responses. Validation errors add an `errors` array with
 `field` and `message` entries.
 
+Feature modules signal API errors by extending a shared `ApiException` base type
+(`common.error`) that carries the HTTP status, title and detail. The shared handler handles
+`ApiException` and never references feature-module classes, so `common` stays independent
+of feature modules (architecture test T023).
+
 **Rationale**: It's a standard format with built-in framework support. This is the
 project's first API, so this feature **sets the project-wide convention**. It is now
 recorded in `docs/architecture.md` §9 (API Standards).

@@ -183,10 +183,11 @@ using HTTPS in production.
 ### NFR-003: Privacy
 Authentication errors shall not reveal
 whether an email address is registered, or whether an
-account is disabled. Login attempts for unregistered emails shall take a
-similar time as attempts for registered emails (e.g., by
-running a dummy hash comparison), so response timing does
-not reveal whether an email address is registered.
+account is disabled. Response timing shall not reveal
+whether an email address is registered either. This is
+met and verified by the §6 acceptance criterion that every
+login path performs exactly one BCrypt verification and
+every failed path returns an identical 401 body.
 
 - Records of failed login attempts shall be deleted
   once they are older than 24 hours.

@@ -90,8 +90,10 @@ that every story needs.
 - [ ] T014 [P] Create a `Clock` bean (UTC system clock) in `backend/src/main/java/com/ainative/ecommerce/common/config/TimeConfig.java`. All time-dependent auth code must use the injected `Clock` (plan.md → *Testing Approach*).
 - [ ] T015 [P] Implement `EmailNormalizer` (trim, then `toLowerCase(Locale.ROOT)`; research.md R5) in `backend/src/main/java/com/ainative/ecommerce/auth/application/EmailNormalizer.java`. Its output is the stored form of `users.email` in data-model.md.
 - [ ] T016 [P] Implement `SessionTokenService` (research.md R1; ADR-002) in `backend/src/main/java/com/ainative/ecommerce/auth/application/SessionTokenService.java`. It generates 32 `SecureRandom` bytes, encoded as base64url with no padding. It computes the lowercase hex SHA-256 hash stored in `auth_sessions.token_hash` (data-model.md).
-- [ ] T017 Implement the shared RFC 9457 error handling (research.md R9) in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java`.
-  - Use `@RestControllerAdvice` with `ProblemDetail`.
+- [ ] T017 Implement the shared RFC 9457 error handling (research.md R9) in `backend/src/main/java/com/ainative/ecommerce/common/error/ApiException.java` and `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java`.
+  - `ApiException`: an abstract `RuntimeException` base type that carries an HTTP status, a title and a detail. Feature modules signal API errors by extending it.
+  - Use `@RestControllerAdvice` with `ProblemDetail`. An `ApiException` handler builds the Problem Details response from the exception's status, title and detail.
+  - The handler **never references feature-module classes**. Feature exceptions reach it only through `ApiException`, so T023's rule "`common` doesn't depend on feature modules" holds.
   - Bean Validation and malformed-body errors return `400` with an `errors[]` array of `{field, message}` entries (contract `ValidationProblemDetail`).
   - Unexpected errors return `500` with no internal details (requirements NFR-008).
 - [ ] T018 Implement the request-id filter in `backend/src/main/java/com/ainative/ecommerce/common/web/RequestIdFilter.java` (research.md R14).
@@ -150,15 +152,18 @@ MockMvc. Nothing from US2–US4 is needed.
   - the database holds only the token hash (`auth_sessions.token_hash`), never the raw token;
   - the email `" Jane@Shop.com "` (surrounding spaces, mixed case) logs in to the account `jane@shop.com` with `200`. This proves validation runs after trimming (FR-001);
   - an all-whitespace password gets the normal generic `401`, not `400`.
-- [ ] T026 [P] [US1] Write the contract test `LoginContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/login` with the `LoginRequest` and `LoginResponse` schemas and the `200`, `400`, `401` and `429` Problem Details responses in `specs/001-user-authentication/contracts/auth-api.yaml`.
+- [ ] T026 [P] [US1] Write the contract test `LoginContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/login` with the `LoginRequest` and `LoginResponse` schemas and the `200`, `400`, `401` and `429` Problem Details responses in `specs/001-user-authentication/contracts/auth-api.yaml`. It also asserts that the generated `LoginRequest.email` schema has **no** `format` and **no** `maxLength`.
 
 ### Implementation for User Story 1
 
 - [ ] T027 [P] [US1] Create the request and response DTOs (Java records) in `backend/src/main/java/com/ainative/ecommerce/auth/api/LoginRequest.java` and `.../auth/api/LoginResponse.java`.
-  - `LoginRequest`: Bean Validation per data-model.md `LoginRequest.email` and `LoginRequest.password`. Trim `email` in the record's compact constructor, so the format and length checks see the trimmed value. Never trim or otherwise alter `password`; validate it with `@NotEmpty`, not `@NotBlank`.
+  - `LoginRequest`: Bean Validation per data-model.md `LoginRequest.email` and `LoginRequest.password`.
+    - The email is **trimmed before Bean Validation runs**: trim it in the record's compact constructor, which runs during deserialization, before `@Valid` checks the object. The format and length checks therefore see the trimmed value.
+    - Override the schema for `email` with `@Schema` (the contract's description, no `format`, no `maxLength`), so the generated OpenAPI document matches the contract, which allows surrounding spaces. If springdoc still derives `format` or `maxLength` from the validation annotations, remove them for this field with a springdoc property customizer. T026 is the check.
+    - Never trim or otherwise alter `password`; validate it with `@NotEmpty`, not `@NotBlank`.
   - `LoginResponse`: fields per data-model.md `LoginResponse.token`, `LoginResponse.tokenType`, `LoginResponse.expiresAt`, `LoginResponse.role`.
   - Add OpenAPI schema annotations matching the contract.
-- [ ] T028 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`. Map it in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java` to the single generic `401` body of contract `AuthenticationFailed` (`detail: "Invalid email or password."`).
+- [ ] T028 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`, extending `ApiException` (T017). It carries status `401`, title `Unauthorized` and detail `Invalid email or password.`, which produce the single generic body of contract `AuthenticationFailed`. Don't change `GlobalExceptionHandler`.
 - [ ] T029 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java`. Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
   - Normalize the email with `EmailNormalizer`.
   - Precompute the dummy BCrypt hash at startup, and run exactly one `matches` call on every path.
@@ -270,7 +275,7 @@ because it extends `AuthenticationServiceImpl.login`.
   - `resetPair(email, ip)` joins the caller's transaction.
 
   It uses `AuthProperties` and the `Clock` (depends on T045).
-- [ ] T048 [US3] Create `TooManyAttemptsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/TooManyAttemptsException.java`. Map it in `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java` to the single generic `429` body of contract `TooManyAttempts`, with no `Retry-After` header.
+- [ ] T048 [US3] Create `TooManyAttemptsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/TooManyAttemptsException.java`, extending `ApiException` (T017). It carries status `429`, title `Too Many Requests` and detail `Too many attempts. Please try again later.`, which produce the single generic body of contract `TooManyAttempts`, with no `Retry-After` header. Don't change `GlobalExceptionHandler`.
 - [ ] T049 [US3] Integrate rate limiting into `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`, following plan.md → *Request Flows → Login* steps 3, 6 and 7.
   - Call `checkAllowed` before the user lookup.
   - Call `recordFailure` on every counted failure.
@@ -298,7 +303,7 @@ mocked. The Playwright journey (T058) needs US1 and US2 running.
 - [ ] T051 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). Cover:
   - a matching `Origin` → allowed;
   - a foreign `Origin`, or a foreign `Referer` with no `Origin`, or neither header → `403` Problem Details;
-  - a non-JSON `Content-Type` → `415`.
+  - a non-JSON `Content-Type` → `415` Problem Details (`application/problem+json`).
 - [ ] T052 [P] [US4] Write unit tests for the Route Handlers in `frontend/tests/api/auth-login-route.test.ts` and `frontend/tests/api/auth-logout-route.test.ts`, with the backend client mocked. Cover:
   - A21: the login route sets `Set-Cookie: __Host-session=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=` derived from `expiresAt`;
   - the response body never contains the token;
@@ -309,7 +314,7 @@ mocked. The Playwright journey (T058) needs US1 and US2 running.
 
 ### Implementation for User Story 4
 
-- [ ] T054 [P] [US4] Implement the CSRF guard (research.md R3) in `frontend/src/lib/security/csrf.ts`. It compares `Origin` (falling back to the origin of `Referer`) exactly against `APP_ORIGIN`, returns `403` Problem Details otherwise, and requires `Content-Type: application/json` (`415` otherwise).
+- [ ] T054 [P] [US4] Implement the CSRF guard (research.md R3) in `frontend/src/lib/security/csrf.ts`. It compares `Origin` (falling back to the origin of `Referer`) exactly against `APP_ORIGIN`, returns `403` Problem Details otherwise, and requires `Content-Type: application/json` (`415` Problem Details otherwise).
 - [ ] T055 [P] [US4] Implement the session cookie helpers in `frontend/src/lib/security/sessionCookie.ts`. They set and clear `__Host-session` with the attribute table in research.md R3, with `Max-Age` = seconds until `LoginResponse.expiresAt` (data-model.md).
 - [ ] T056 [P] [US4] Implement the server-only backend client in `frontend/src/lib/api/backendClient.ts`. It provides `login(email, password)` and `logout(token)` against `BACKEND_API_URL`.
   - Forward the incoming request's `X-Forwarded-For` chain unchanged, so the backend's right-to-left trusted-proxy walk (research.md R8) finds the browser IP. This is an approved deviation; see plan.md → *Deviation: X-Forwarded-For handling*.
