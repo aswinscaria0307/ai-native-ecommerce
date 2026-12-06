@@ -1,0 +1,39 @@
+# Configuration comes from environment variables only (constitution §VII).
+# No secret values belong in this file. Variable names follow
+# specs/001-user-authentication/quickstart.md → Configuration.
+
+spring:
+  application:
+    name: ecommerce-backend
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    enabled: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  # Forwarded headers are never trusted globally; the auth module resolves the
+  # client IP itself from configured trusted proxies (research.md R8).
+  forward-headers-strategy: none
+
+auth:
+  session:
+    ttl: ${AUTH_SESSION_TTL:PT8H}
+  password:
+    bcrypt-strength: ${AUTH_PASSWORD_BCRYPT_STRENGTH:12}
+  rate-limit:
+    max-failures-per-email-ip: ${AUTH_RATE_LIMIT_MAX_FAILURES_PER_EMAIL_IP:5}
+    max-failures-per-ip: ${AUTH_RATE_LIMIT_MAX_FAILURES_PER_IP:5}
+    window: ${AUTH_RATE_LIMIT_WINDOW:PT15M}
+    retention: ${AUTH_RATE_LIMIT_RETENTION:PT24H}
+    cleanup-interval: ${AUTH_RATE_LIMIT_CLEANUP_INTERVAL:PT1H}
+  # Comma-separated CIDR ranges; empty means X-Forwarded-For is never trusted.
+  trusted-proxies: ${AUTH_TRUSTED_PROXIES:}

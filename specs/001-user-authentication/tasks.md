@@ -52,12 +52,12 @@ they aren't run in parallel.
 **Purpose**: Project initialization and basic structure (plan.md → *Project Structure*;
 research.md R12)
 
-- [ ] T001 Create the backend Maven project in `backend/pom.xml` with the Maven wrapper (`backend/mvnw`, `backend/.mvn/wrapper/`). Use the Spring Boot 3.x parent and Java 21.
+- [X] T001 Create the backend Maven project in `backend/pom.xml` with the Maven wrapper (`backend/mvnw`, `backend/.mvn/wrapper/`). Use the Spring Boot 3.x parent and Java 21.
   - Dependencies: `spring-boot-starter-web`, `-security`, `-data-jpa`, `-validation`, `flyway-core`, `flyway-database-postgresql`, `postgresql`, `springdoc-openapi-starter-webmvc-ui`.
   - Test dependencies: `spring-boot-starter-test`, `spring-security-test`, `spring-boot-testcontainers`, `org.testcontainers:postgresql`, `org.testcontainers:junit-jupiter`, `com.tngtech.archunit:archunit-junit5`.
   - Configure `maven-compiler-plugin` with `-Xlint:all -Werror` as the backend lint check. Add no other plugins or dependencies.
-- [ ] T002 Create the Spring Boot entry point in `backend/src/main/java/com/ainative/ecommerce/EcommerceApplication.java`.
-- [ ] T003 [P] Create `backend/src/main/resources/application.yml`. It must reference environment variables only, with no secret values.
+- [X] T002 Create the Spring Boot entry point in `backend/src/main/java/com/ainative/ecommerce/EcommerceApplication.java`.
+- [X] T003 [P] Create `backend/src/main/resources/application.yml`. It must reference environment variables only, with no secret values.
   - Datasource from `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`. Flyway enabled.
   - `spring.jpa.hibernate.ddl-auto=validate` and `spring.jpa.open-in-view=false`.
   - `spring.mvc.problemdetails.enabled=true` and `server.forward-headers-strategy=none`.
@@ -65,11 +65,14 @@ research.md R12)
     - `auth.session.ttl` (default `PT8H`) and `auth.password.bcrypt-strength` (default 12);
     - `auth.rate-limit.max-failures-per-email-ip`, `auth.rate-limit.max-failures-per-ip`, `auth.rate-limit.window`, `auth.rate-limit.retention`, `auth.rate-limit.cleanup-interval`;
     - `auth.trusted-proxies` (default empty).
-- [ ] T004 [P] Initialize the Next.js App Router project in `frontend/package.json` with TypeScript (`strict: true` in `frontend/tsconfig.json`), Tailwind CSS and ESLint.
-  - Scripts: `typecheck`, `lint`, `test` (Vitest) and `e2e` (Playwright).
-  - devDependencies: `vitest`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom`, `@playwright/test`. No other dependencies.
-- [ ] T005 [P] Create `frontend/vitest.config.ts` (jsdom environment, `tests/` directory) and `frontend/playwright.config.ts` (`e2e/` directory, `baseURL` from `APP_ORIGIN`).
-- [ ] T006 [P] Create the CI workflow `.github/workflows/ci.yml`. It runs `./mvnw verify` in `backend/`, and `npm ci`, `npm run typecheck`, `npm run lint` and `npm test` in `frontend/`. These are the mandatory checks in constitution §VIII; Docker is available for Testcontainers.
+- [X] T004 [P] Initialize the Next.js App Router project in `frontend/package.json` with TypeScript (`strict: true` in `frontend/tsconfig.json`), Tailwind CSS and ESLint.
+  - Scripts: `typecheck` (`next typegen && tsc --noEmit`, so the generated route types exist before type checking), `lint`, `test` (Vitest) and `e2e` (Playwright).
+    - `test` runs `vitest run --passWithNoTests` until the first frontend tests exist. This flag is temporary: T051 removes it (Phase 1 review, 2026-12-06).
+  - devDependencies: `vitest`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom`, `@playwright/test`, and `@testing-library/dom` (a required peer dependency of `@testing-library/react`).
+  - Tooling devDependencies implied by the approved TypeScript, Tailwind CSS and ESLint choices: `typescript`, `@types/node`, `@types/react`, `@types/react-dom`, `tailwindcss`, `@tailwindcss/postcss`, `eslint`, `eslint-config-next`.
+  - No other dependencies. Commit `frontend/package-lock.json` so that `npm ci` installs the exact locked versions.
+- [X] T005 [P] Create `frontend/vitest.config.ts` (jsdom environment, `tests/` directory) and `frontend/playwright.config.ts` (`e2e/` directory, `baseURL` from `APP_ORIGIN`).
+- [X] T006 [P] Create the CI workflow `.github/workflows/ci.yml`. It runs `./mvnw verify` in `backend/`, and `npm ci`, `npm run typecheck`, `npm run lint` and `npm test` in `frontend/`. These are the mandatory checks in constitution §VIII; Docker is available for Testcontainers.
 
 ---
 
@@ -300,7 +303,7 @@ mocked. The Playwright journey (T058) needs US1 and US2 running.
 
 ### Tests for User Story 4 ⚠️ (write first; must fail)
 
-- [ ] T051 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). Cover:
+- [ ] T051 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). This is the first task that adds frontend tests, so it also removes the temporary `--passWithNoTests` flag from the `test` script in `frontend/package.json`; `npm test` must then fail when no tests are found (Phase 1 review, 2026-12-06; see T004). Cover:
   - a matching `Origin` → allowed;
   - a foreign `Origin`, or a foreign `Referer` with no `Origin`, or neither header → `403` Problem Details;
   - a non-JSON `Content-Type` → `415` Problem Details (`application/problem+json`).

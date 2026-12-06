@@ -1,0 +1,50 @@
+# Mandatory CI checks (constitution §IV, §VIII). Make them required on `main`
+# through GitHub branch protection (manual step: quickstart.md → CI).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build, lint, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Compiles with -Xlint:all -Werror (lint) and runs unit, integration
+      # (Testcontainers; Docker is available on ubuntu-latest) and architecture tests.
+      - run: ./mvnw -B -ntp verify
+
+  frontend:
+    name: Frontend (typecheck, lint, unit tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
