@@ -1,0 +1,53 @@
+package com.ainative.ecommerce.auth.security;
+
+import com.ainative.ecommerce.auth.application.AuthProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+
+/**
+ * Security baseline (research.md R3, R4; ADR-002; tasks.md T019).
+ *
+ * <ul>
+ *   <li>Stateless: no HTTP session. The API authenticates with Bearer tokens only, and sets no
+ *       cookies, so CSRF protection is disabled for {@code /api/**} (R3).</li>
+ *   <li>Public: {@code POST /api/v1/auth/login} and the OpenAPI document and UI. Everything
+ *       else requires authentication.</li>
+ *   <li>Unauthenticated requests get {@code 401} Problem Details from
+ *       {@link ProblemDetailAuthenticationEntryPoint}.</li>
+ * </ul>
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(AuthProperties.class)
+public class SecurityConfig {
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http, ProblemDetailAuthenticationEntryPoint authenticationEntryPoint) throws Exception {
+        http
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**").permitAll()
+                        .anyRequest().authenticated())
+                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(authenticationEntryPoint));
+        return http.build();
+    }
+
+    /** BCrypt with the configured cost factor ({@code auth.password.bcrypt-strength}, 12 by default; R4). */
+    @Bean
+    public PasswordEncoder passwordEncoder(AuthProperties authProperties) {
+        return new BCryptPasswordEncoder(authProperties.password().bcryptStrength());
+    }
+}

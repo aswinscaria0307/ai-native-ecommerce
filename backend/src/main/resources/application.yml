@@ -5,6 +5,11 @@
 spring:
   application:
     name: ecommerce-backend
+  autoconfigure:
+    # Authentication uses Bearer tokens (ADR-002), not Spring's in-memory user. Without this
+    # exclusion Spring Boot creates a default user and logs its generated password at startup
+    # (constitution §VII: logs contain no passwords).
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -18,6 +23,12 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+
+logging:
+  pattern:
+    # Adds the request id (MDC key requestId, set by RequestIdFilter; research.md R14) to
+    # Spring Boot's default log lines, next to the level.
+    level: "%5p [%X{requestId}]"
 
 server:
   # Forwarded headers are never trusted globally; the auth module resolves the

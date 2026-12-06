@@ -107,6 +107,12 @@
                     </compilerArgs>
                 </configuration>
             </plugin>
+            <!-- Runs *IT integration tests (Testcontainers) during `verify`. Version and executions
+                 come from the Spring Boot parent (Phase 2 decision, 2026-12-06; tasks.md T001). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

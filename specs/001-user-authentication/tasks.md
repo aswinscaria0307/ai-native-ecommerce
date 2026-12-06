@@ -55,7 +55,9 @@ research.md R12)
 - [X] T001 Create the backend Maven project in `backend/pom.xml` with the Maven wrapper (`backend/mvnw`, `backend/.mvn/wrapper/`). Use the Spring Boot 3.x parent and Java 21.
   - Dependencies: `spring-boot-starter-web`, `-security`, `-data-jpa`, `-validation`, `flyway-core`, `flyway-database-postgresql`, `postgresql`, `springdoc-openapi-starter-webmvc-ui`.
   - Test dependencies: `spring-boot-starter-test`, `spring-security-test`, `spring-boot-testcontainers`, `org.testcontainers:postgresql`, `org.testcontainers:junit-jupiter`, `com.tngtech.archunit:archunit-junit5`.
-  - Configure `maven-compiler-plugin` with `-Xlint:all -Werror` as the backend lint check. Add no other plugins or dependencies.
+  - Configure `maven-compiler-plugin` with `-Xlint:all -Werror` as the backend lint check.
+  - Declare `maven-failsafe-plugin` (version and executions from the Spring Boot parent), so `./mvnw verify` runs the `*IT` integration tests. Without it, Surefire skips them (Phase 2 decision, 2026-12-06).
+  - Add no other plugins or dependencies.
 - [X] T002 Create the Spring Boot entry point in `backend/src/main/java/com/ainative/ecommerce/EcommerceApplication.java`.
 - [X] T003 [P] Create `backend/src/main/resources/application.yml`. It must reference environment variables only, with no secret values.
   - Datasource from `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`. Flyway enabled.
@@ -83,44 +85,44 @@ that every story needs.
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T007 Create the Flyway migration `backend/src/main/resources/db/migration/V1__create_users.sql` for these columns, with their constraints and defaults from data-model.md: `users.id`, `users.email`, `users.password_hash`, `users.role`, `users.status`, `users.created_at`, `users.updated_at`. Add no seed rows (data-model.md → *Creating accounts*).
-- [ ] T008 Create the Flyway migration `backend/src/main/resources/db/migration/V2__create_auth_sessions.sql` for these columns, with their constraints and indexes from data-model.md: `auth_sessions.id`, `auth_sessions.user_id`, `auth_sessions.token_hash`, `auth_sessions.created_at`, `auth_sessions.expires_at`, `auth_sessions.revoked_at`.
-- [ ] T009 [P] Create the enum `Role` in `backend/src/main/java/com/ainative/ecommerce/auth/api/Role.java`, in the public `auth.api` package, so `AuthenticatedUser` can expose it without other modules touching `auth.domain`. Create the enum `AccountStatus` in `.../auth/domain/AccountStatus.java`. Their values must match the `CHECK` values of `users.role` and `users.status` in data-model.md.
-- [ ] T010 [P] Create the JPA entity `User` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/User.java`, mapping `users.*` from data-model.md. Store `users.role` and `users.status` as strings (`@Enumerated(STRING)`). Make the entity `public`, so `auth.infrastructure` and `auth.application` can use it. It never appears in DTOs or outside the `auth` module; the ArchUnit rules (T023) enforce that boundary.
-- [ ] T011 [P] Create the JPA entity `AuthSession` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/AuthSession.java`, mapping `auth_sessions.*` from data-model.md, with a many-to-one relation to `User`. Make it `public`; the module boundary is enforced by T023.
-- [ ] T012 Create the Spring Data repositories `UserRepository` (`findByEmail`) and `AuthSessionRepository` in `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/` (depends on T010, T011).
-- [ ] T013 [P] Create `AuthProperties` (`@ConfigurationProperties("auth")`, validated) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthProperties.java`. It holds every `auth.*` property listed in T003.
-- [ ] T014 [P] Create a `Clock` bean (UTC system clock) in `backend/src/main/java/com/ainative/ecommerce/common/config/TimeConfig.java`. All time-dependent auth code must use the injected `Clock` (plan.md → *Testing Approach*).
-- [ ] T015 [P] Implement `EmailNormalizer` (trim, then `toLowerCase(Locale.ROOT)`; research.md R5) in `backend/src/main/java/com/ainative/ecommerce/auth/application/EmailNormalizer.java`. Its output is the stored form of `users.email` in data-model.md.
-- [ ] T016 [P] Implement `SessionTokenService` (research.md R1; ADR-002) in `backend/src/main/java/com/ainative/ecommerce/auth/application/SessionTokenService.java`. It generates 32 `SecureRandom` bytes, encoded as base64url with no padding. It computes the lowercase hex SHA-256 hash stored in `auth_sessions.token_hash` (data-model.md).
-- [ ] T017 Implement the shared RFC 9457 error handling (research.md R9) in `backend/src/main/java/com/ainative/ecommerce/common/error/ApiException.java` and `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java`.
+- [X] T007 Create the Flyway migration `backend/src/main/resources/db/migration/V1__create_users.sql` for these columns, with their constraints and defaults from data-model.md: `users.id`, `users.email`, `users.password_hash`, `users.role`, `users.status`, `users.created_at`, `users.updated_at`. Add no seed rows (data-model.md → *Creating accounts*).
+- [X] T008 Create the Flyway migration `backend/src/main/resources/db/migration/V2__create_auth_sessions.sql` for these columns, with their constraints and indexes from data-model.md: `auth_sessions.id`, `auth_sessions.user_id`, `auth_sessions.token_hash`, `auth_sessions.created_at`, `auth_sessions.expires_at`, `auth_sessions.revoked_at`.
+- [X] T009 [P] Create the enum `Role` in `backend/src/main/java/com/ainative/ecommerce/auth/api/Role.java`, in the public `auth.api` package, so `AuthenticatedUser` can expose it without other modules touching `auth.domain`. Create the enum `AccountStatus` in `.../auth/domain/AccountStatus.java`. Their values must match the `CHECK` values of `users.role` and `users.status` in data-model.md.
+- [X] T010 [P] Create the JPA entity `User` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/User.java`, mapping `users.*` from data-model.md. Store `users.role` and `users.status` as strings (`@Enumerated(STRING)`). Make the entity `public`, so `auth.infrastructure` and `auth.application` can use it. It never appears in DTOs or outside the `auth` module; the ArchUnit rules (T023) enforce that boundary.
+- [X] T011 [P] Create the JPA entity `AuthSession` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/AuthSession.java`, mapping `auth_sessions.*` from data-model.md, with a many-to-one relation to `User`. Make it `public`; the module boundary is enforced by T023.
+- [X] T012 Create the Spring Data repositories `UserRepository` (`findByEmail`) and `AuthSessionRepository` in `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/` (depends on T010, T011).
+- [X] T013 [P] Create `AuthProperties` (`@ConfigurationProperties("auth")`, validated) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthProperties.java`. It holds every `auth.*` property listed in T003.
+- [X] T014 [P] Create a `Clock` bean (UTC system clock) in `backend/src/main/java/com/ainative/ecommerce/common/config/TimeConfig.java`. All time-dependent auth code must use the injected `Clock` (plan.md → *Testing Approach*).
+- [X] T015 [P] Implement `EmailNormalizer` (trim, then `toLowerCase(Locale.ROOT)`; research.md R5) in `backend/src/main/java/com/ainative/ecommerce/auth/application/EmailNormalizer.java`. Its output is the stored form of `users.email` in data-model.md.
+- [X] T016 [P] Implement `SessionTokenService` (research.md R1; ADR-002) in `backend/src/main/java/com/ainative/ecommerce/auth/application/SessionTokenService.java`. It generates 32 `SecureRandom` bytes, encoded as base64url with no padding. It computes the lowercase hex SHA-256 hash stored in `auth_sessions.token_hash` (data-model.md).
+- [X] T017 Implement the shared RFC 9457 error handling (research.md R9) in `backend/src/main/java/com/ainative/ecommerce/common/error/ApiException.java` and `backend/src/main/java/com/ainative/ecommerce/common/error/GlobalExceptionHandler.java`.
   - `ApiException`: an abstract `RuntimeException` base type that carries an HTTP status, a title and a detail. Feature modules signal API errors by extending it.
   - Use `@RestControllerAdvice` with `ProblemDetail`. An `ApiException` handler builds the Problem Details response from the exception's status, title and detail.
   - The handler **never references feature-module classes**. Feature exceptions reach it only through `ApiException`, so T023's rule "`common` doesn't depend on feature modules" holds.
   - Bean Validation and malformed-body errors return `400` with an `errors[]` array of `{field, message}` entries (contract `ValidationProblemDetail`).
   - Unexpected errors return `500` with no internal details (requirements NFR-008).
-- [ ] T018 Implement the request-id filter in `backend/src/main/java/com/ainative/ecommerce/common/web/RequestIdFilter.java` (research.md R14).
+- [X] T018 Implement the request-id filter in `backend/src/main/java/com/ainative/ecommerce/common/web/RequestIdFilter.java` (research.md R14).
   - Use a `OncePerRequestFilter` registered ahead of the Spring Security filter chain, so `401` responses get the header too.
   - For every request, generate a new random UUID, put it in the logging context (`MDC` key `requestId`), and return it in the `X-Request-Id` response header. Clear the `MDC` entry when the request ends.
   - Ignore any incoming `X-Request-Id` header, so clients can't inject values into the logs.
   - Add `%X{requestId}` to the log pattern in `backend/src/main/resources/application.yml`.
   - Test it in `backend/src/test/java/com/ainative/ecommerce/common/web/RequestIdFilterTest.java`: the header is present and is a valid UUID, each request gets a different id, an incoming header is ignored, and the `MDC` entry is cleared afterwards.
-- [ ] T019 Implement the security baseline in `backend/src/main/java/com/ainative/ecommerce/auth/security/SecurityConfig.java` and `.../auth/security/ProblemDetailAuthenticationEntryPoint.java`.
+- [X] T019 Implement the security baseline in `backend/src/main/java/com/ainative/ecommerce/auth/security/SecurityConfig.java` and `.../auth/security/ProblemDetailAuthenticationEntryPoint.java`.
   - Stateless sessions. CSRF disabled for `/api/**` (Bearer-only, research.md R3).
   - Public: `POST /api/v1/auth/login`, `/v3/api-docs/**` and `/swagger-ui/**`. Everything else requires authentication.
   - The entry point returns `401` Problem Details with `WWW-Authenticate: Bearer` (contract `Unauthenticated`).
   - Define a `BCryptPasswordEncoder` bean with strength from `AuthProperties` (research.md R4) (depends on T013, T017).
-- [ ] T020 Create the integration-test support in `backend/src/test/java/com/ainative/ecommerce/support/`:
+- [X] T020 Create the integration-test support in `backend/src/test/java/com/ainative/ecommerce/support/`:
   - `PostgresIntegrationTest.java`: a base class with one shared PostgreSQL 16 Testcontainer (`@ServiceConnection`), MockMvc, and a mutable test `Clock` bean.
   - `AuthFixtures.java`: inserts `users` rows with BCrypt (cost 12) hashes for CUSTOMER, ADMIN and DISABLED accounts, and creates `auth_sessions` rows through `SessionTokenService`, returning the raw token.
-- [ ] T021 [P] Write the unit tests `EmailNormalizerTest` and `SessionTokenServiceTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/`. Cover case and spaces, token length (43 characters), uniqueness across calls, and a 64-character lowercase hex hash.
-- [ ] T022 [P] Write the integration test `MigrationConstraintsIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/MigrationConstraintsIT.java`. Flyway applies V1–V2 cleanly, and the database rejects each of these (data-model.md):
+- [X] T021 [P] Write the unit tests `EmailNormalizerTest` and `SessionTokenServiceTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/`. Cover case and spaces, token length (43 characters), uniqueness across calls, and a 64-character lowercase hex hash.
+- [X] T022 [P] Write the integration test `MigrationConstraintsIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/MigrationConstraintsIT.java`. Flyway applies V1–V2 cleanly, and the database rejects each of these (data-model.md):
   - a duplicate or non-normalized `users.email`;
   - an invalid `users.role` or `users.status`;
   - `auth_sessions.expires_at <= auth_sessions.created_at`;
   - a duplicate `auth_sessions.token_hash`;
   - an orphan `auth_sessions.user_id`.
-- [ ] T023 [P] Write the ArchUnit rules in `backend/src/test/java/com/ainative/ecommerce/architecture/ArchitectureTest.java`:
+- [X] T023 [P] Write the ArchUnit rules in `backend/src/test/java/com/ainative/ecommerce/architecture/ArchitectureTest.java`:
   - controllers depend only on services and DTOs;
   - `auth.domain` and `auth.infrastructure` aren't accessed from outside `auth`;
   - `common` doesn't depend on feature modules;
