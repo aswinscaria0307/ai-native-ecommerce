@@ -174,7 +174,8 @@ MockMvc. Nothing from US2–US4 is needed.
   - Precompute the dummy BCrypt hash at startup, and run exactly one `matches` call on every path.
   - A password over 72 UTF-8 bytes is treated as invalid.
   - A `DISABLED` status (`users.status`) returns the generic failure.
-  - On success, persist an `AuthSession` in one `@Transactional` method, with `auth_sessions.expires_at` = now + `auth.session.ttl`.
+  - Verify the password **outside any transaction**: the user lookup and the single BCrypt check hold no transaction (plan.md → *Request Flows → Login*, step 5).
+  - On success, persist the `AuthSession` in **one short transaction** that contains only the writes (the session insert now; the US3 pair reset joins it), with `auth_sessions.expires_at` = now + `auth.session.ttl` (Phase 3 review, 2026-12-06).
   - Return the token, the expiry and `users.role`. (Depends on T012, T015, T016, T019, T027, T028.)
 - [X] T030 [US1] Implement `AuthController.login` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`.
   - Take `@Valid @RequestBody LoginRequest`, pass `request.getRemoteAddr()` as the client IP (US3 replaces this with `ClientIpResolver`), and delegate to `AuthenticationService`.
@@ -262,7 +263,8 @@ because it extends `AuthenticationServiceImpl.login`.
   - A11: identical `429` bodies, and `login_attempts` rows recorded identically for registered and unknown emails;
   - A12, A13, A13a and A13b;
   - A13c: the IP is recorded in `login_attempts.ip_address` according to trust;
-  - the account's `users.status` is unchanged after limiting.
+  - the account's `users.status` is unchanged after limiting;
+  - A17: `400` validation responses (missing email, malformed email, empty password) insert no `login_attempts` row and don't count towards either limit; after more than 5 of them from one IP, a valid login from that IP still gets `200`.
 - [ ] T043 [P] [US3] Write the integration test `LoginAttemptRetentionIT` (quickstart A13d) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginAttemptRetentionIT.java`. Invoke the retention task directly: rows with `login_attempts.attempted_at` older than 24 h are deleted, and newer rows remain.
 
 ### Implementation for User Story 3

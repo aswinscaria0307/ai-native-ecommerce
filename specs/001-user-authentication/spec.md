@@ -38,6 +38,10 @@ authentication experience.
 - Q: Which client IP address is used for rate limiting? → A: The connection's address; a forwarded client address (`X-Forwarded-For`) is used only when the request comes from a configured trusted proxy.
 - Q: How long are failed-attempt records kept? → A: Records older than 24 hours are deleted.
 
+#### Phase 3 review decisions (2026-12-06)
+
+- Q: What happens to a password longer than 72 bytes (UTF-8)? → A: It can never authenticate; the attempt gets the generic invalid-credentials failure (FR-001, FR-002). Feature 002 (User Registration) must reject such passwords when an account is created (§7, *Constraints on feature 002*).
+
 #### Superseded answers (history)
 
 - Original answer to "What error does a disabled account see when the correct password is entered?": a specific "account disabled, contact support" message only when the password is correct, otherwise the generic authentication error. Its sub-rules were dropped with it: the password was verified before the account status; the message never stated the reason; and the known trade-off was that the message confirmed the credentials were valid, with accounts disabled for security or fraud getting the generic error instead.
@@ -102,6 +106,11 @@ password.
 - The email + IP rate limit (FR-006) shall use the same
   matching, so differently cased forms of one email count
   as one address.
+- A password longer than 72 bytes (UTF-8) can never
+  authenticate, because BCrypt uses only the first 72 bytes.
+  Such an attempt gets the same generic failure as any other
+  invalid credentials (FR-002) and costs the same work
+  (NFR-003). See *Constraints on feature 002* in §7.
 
 ### FR-002: Invalid Credentials
 The system shall reject invalid login credentials
@@ -244,6 +253,15 @@ every failed path returns an identical 401 body.
 - Multi-factor authentication
 - Social login
 - User registration (account creation); covered by a separate feature specification
+
+### Constraints on feature 002 (User Registration)
+
+Recorded in the Phase 3 review (2026-12-06). Feature 002's specification must include:
+
+- **72-byte password limit**: registration shall reject any password longer than
+  72 bytes (UTF-8), with a validation error. Login treats such passwords as
+  invalid credentials (FR-001), so an account created with one could never log in.
+  The limit is in bytes, not characters: 37 two-byte characters already exceed it.
 - Password reset
 
 ## 8. Assumptions Requiring Confirmation

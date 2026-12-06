@@ -19,7 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Login (plan.md → Request Flows → Login, steps 2 and 4–7). The rate-limit check (step 3) and
@@ -30,6 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
  * or the password is over 72 UTF-8 bytes (R4). All failures throw the same
  * {@link InvalidCredentialsException}, so neither the response nor its timing reveals whether an
  * account exists or is disabled (NFR-003).
+ *
+ * <p>Transaction scope (plan.md → Request Flows → Login, steps 5 and 7; Phase 3 review,
+ * 2026-12-06): the user lookup and the BCrypt check run outside any transaction, so no database
+ * connection is held during the ~250 ms BCrypt work. Only the writes on success run in one short
+ * transaction: the session insert now, joined by the rate-limit pair reset in US3.
  *
  * <p>Each outcome is logged at INFO with the outcome, the user id (success only), the client IP
  * and the request id (research.md R14). The password, the raw token, the token hash and the
@@ -56,11 +61,12 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     private final SessionTokenService sessionTokenService;
     private final AuthProperties authProperties;
     private final Clock clock;
+    private final TransactionOperations transactions;
     private final String dummyHash;
 
     public AuthenticationServiceImpl(UserRepository userRepository, AuthSessionRepository authSessionRepository,
             PasswordEncoder passwordEncoder, EmailNormalizer emailNormalizer, SessionTokenService sessionTokenService,
-            AuthProperties authProperties, Clock clock) {
+            AuthProperties authProperties, Clock clock, TransactionOperations transactions) {
         this.userRepository = userRepository;
         this.authSessionRepository = authSessionRepository;
         this.passwordEncoder = passwordEncoder;
@@ -68,13 +74,13 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         this.sessionTokenService = sessionTokenService;
         this.authProperties = authProperties;
         this.clock = clock;
+        this.transactions = transactions;
         // Same encoder, so the same cost factor as real hashes. The random input means no
         // password can ever match it.
         this.dummyHash = passwordEncoder.encode(randomSecret());
     }
 
     @Override
-    @Transactional
     public LoginResult login(String email, String password, String clientIp) {
         String normalizedEmail = emailNormalizer.normalize(email);
         Optional<User> user = userRepository.findByEmail(normalizedEmail);
@@ -104,8 +110,9 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Instant expiresAt = now.plus(authProperties.session().ttl());
         String token = sessionTokenService.generateToken();
-        authSessionRepository.save(
-                new AuthSession(UUID.randomUUID(), user, sessionTokenService.hash(token), now, expiresAt));
+        AuthSession session = new AuthSession(UUID.randomUUID(), user, sessionTokenService.hash(token), now, expiresAt);
+        // The only transaction in a login: writes only, no BCrypt (step 7).
+        transactions.executeWithoutResult(status -> authSessionRepository.save(session));
         return new LoginResult(token, expiresAt, user.getRole());
     }
 

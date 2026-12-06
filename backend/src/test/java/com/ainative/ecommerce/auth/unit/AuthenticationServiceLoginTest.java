@@ -28,6 +28,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Login in {@code AuthenticationServiceImpl} (plan.md → Request Flows → Login, steps 2 and 4–7;
@@ -43,6 +47,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  *
  * <p>Every failure path must run exactly one {@code PasswordEncoder.matches} call, so all
  * failures cost the same BCrypt work and take similar time (NFR-003).
+ *
+ * <p>The password is verified outside any transaction; only the session insert runs in one
+ * short transaction (plan.md → Request Flows → Login, steps 5 and 7; Phase 3 review, 2026-12-06).
  */
 class AuthenticationServiceLoginTest {
 
@@ -62,6 +69,8 @@ class AuthenticationServiceLoginTest {
             new AuthProperties.RateLimit(5, 5, Duration.ofMinutes(15), Duration.ofHours(24), Duration.ofHours(1)),
             List.of());
 
+    private final RecordingTransactions transactions = new RecordingTransactions();
+
     private AuthenticationServiceImpl service;
 
     @BeforeEach
@@ -69,7 +78,7 @@ class AuthenticationServiceLoginTest {
         when(passwordEncoder.encode(anyString())).thenReturn(DUMMY_HASH);
         when(sessionRepository.save(any(AuthSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
         service = new AuthenticationServiceImpl(userRepository, sessionRepository, passwordEncoder,
-                new EmailNormalizer(), tokenService, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                new EmailNormalizer(), tokenService, properties, Clock.fixed(NOW, ZoneOffset.UTC), transactions);
     }
 
     // --- success ---
@@ -140,6 +149,35 @@ class AuthenticationServiceLoginTest {
         assertThatThrownBy(() -> service.login("b@shop.com", PASSWORD, IP));
 
         verify(passwordEncoder, times(1)).encode(anyString());
+    }
+
+    // --- transaction scope ---
+
+    @Test
+    void thePasswordIsVerifiedOutsideAnyTransactionAndTheSessionInsertInsideOne() {
+        User user = user(42L, "jane@shop.com", Role.CUSTOMER, AccountStatus.ACTIVE);
+        when(userRepository.findByEmail("jane@shop.com")).thenAnswer(invocation -> {
+            transactions.record("findByEmail");
+            return Optional.of(user);
+        });
+        when(passwordEncoder.matches(PASSWORD, USER_HASH)).thenAnswer(invocation -> {
+            transactions.record("matches");
+            return true;
+        });
+        when(sessionRepository.save(any(AuthSession.class))).thenAnswer(invocation -> {
+            transactions.record("save");
+            return invocation.getArgument(0);
+        });
+
+        service.login("jane@shop.com", PASSWORD, IP);
+
+        assertThat(transactions.events).containsExactly(
+                "findByEmail (no transaction)",
+                "matches (no transaction)",
+                "begin",
+                "save (in transaction)",
+                "end");
+        assertThat(transactions.started).isEqualTo(1);
     }
 
     // --- failure paths: generic exception, exactly one matches call, no session ---
@@ -230,9 +268,35 @@ class AuthenticationServiceLoginTest {
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage("Invalid email or password.");
         verify(sessionRepository, never()).save(any());
+        assertThat(transactions.started).as("a failed login opens no transaction").isZero();
     }
 
     private void verifyExactlyOneMatch() {
         verify(passwordEncoder, times(1)).matches(anyString(), anyString());
+    }
+
+    /** Runs callbacks directly, recording when a transaction is open. */
+    private static final class RecordingTransactions implements TransactionOperations {
+
+        private final List<String> events = new ArrayList<>();
+        private boolean active;
+        private int started;
+
+        void record(String event) {
+            events.add(event + (active ? " (in transaction)" : " (no transaction)"));
+        }
+
+        @Override
+        public <T> T execute(TransactionCallback<T> action) {
+            started++;
+            active = true;
+            events.add("begin");
+            try {
+                return action.doInTransaction(new SimpleTransactionStatus());
+            } finally {
+                active = false;
+                events.add("end");
+            }
+        }
     }
 }

@@ -133,10 +133,12 @@ PASS. No violations, so *Complexity Tracking* is empty.
    unregistered emails are treated identically.
 4. Load the user by normalized email.
 5. Run exactly one BCrypt comparison: against the stored hash, or against the dummy hash
-   for an unknown email or a password over 72 bytes (R4, R6).
+   for an unknown email or a password over 72 bytes (R4, R6). This runs **outside any
+   transaction**, so no database connection is held during the ~250 ms BCrypt work
+   (Phase 3 review, 2026-12-06).
 6. If the password doesn't match, the user is unknown, or the status is `DISABLED`: record
    the failure (`REQUIRES_NEW`) and return the generic 401.
-7. Otherwise, in **one transaction**:
+7. Otherwise, in **one short transaction** that contains only these writes (no BCrypt):
    - create an `auth_sessions` row with the token hash and `expires_at = now + 8 h`;
    - set `pair_reset_at = now()` on this (email, IP) pair's rows that aren't yet reset.
 
@@ -252,10 +254,12 @@ backend/
 │   ├── EcommerceApplication.java
 │   ├── common/
 │   │   ├── error/                 # ApiException base type + RFC 9457 GlobalExceptionHandler
-│   │   ├── config/                # Clock bean
+│   │   ├── config/                # Clock bean; OpenApiConfig (shared ProblemDetail and
+│   │   │                          # ValidationProblemDetail schemas for the OpenAPI document)
 │   │   └── web/                   # RequestIdFilter (MDC requestId + X-Request-Id header)
 │   └── auth/                      # Authentication module
-│       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs; Role (public)
+│       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs; Role (public);
+│       │                          # AuthOpenApiConfig (aligns generated LoginRequest schema with the contract)
 │       ├── application/           # AuthenticationService (public interface + impl),
 │       │                          # LoginRateLimiter, SessionTokenService, EmailNormalizer,
 │       │                          # LoginAttemptRetentionTask (@Scheduled)
