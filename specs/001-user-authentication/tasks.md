@@ -145,11 +145,11 @@ MockMvc. Nothing from US2–US4 is needed.
 
 ### Tests for User Story 1 ⚠️ (write first; must fail)
 
-- [ ] T024 [P] [US1] Write the unit test `AuthenticationServiceLoginTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/AuthenticationServiceLoginTest.java`. Cover:
+- [X] T024 [P] [US1] Write the unit test `AuthenticationServiceLoginTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/AuthenticationServiceLoginTest.java`. Cover:
   - success for CUSTOMER and ADMIN;
   - `PasswordEncoder.matches` is called **exactly once** on each failure path: unknown email (against the dummy hash), wrong password, disabled account with the correct password, disabled account with a wrong password, an all-whitespace password (never trimmed), and a password over 72 UTF-8 bytes (research.md R4, R6);
   - success persists a session with `auth_sessions.expires_at` = fixed `Clock` now + 8 h (data-model.md; FR-004).
-- [ ] T025 [P] [US1] Write the integration test `LoginIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginIT.java`. Cover:
+- [X] T025 [P] [US1] Write the integration test `LoginIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginIT.java`. Cover:
   - quickstart A1–A7 and A17;
   - the `401` bodies and headers for A4–A7 are byte-identical;
   - `Cache-Control: no-store` on `200`;
@@ -157,30 +157,30 @@ MockMvc. Nothing from US2–US4 is needed.
   - the database holds only the token hash (`auth_sessions.token_hash`), never the raw token;
   - the email `" Jane@Shop.com "` (surrounding spaces, mixed case) logs in to the account `jane@shop.com` with `200`. This proves validation runs after trimming (FR-001);
   - an all-whitespace password gets the normal generic `401`, not `400`.
-- [ ] T026 [P] [US1] Write the contract test `LoginContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/login` with the `LoginRequest` and `LoginResponse` schemas and the `200`, `400`, `401` and `429` Problem Details responses in `specs/001-user-authentication/contracts/auth-api.yaml`. It also asserts that the generated `LoginRequest.email` schema has **no** `format` and **no** `maxLength`.
+- [X] T026 [P] [US1] Write the contract test `LoginContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/login` with the `LoginRequest` and `LoginResponse` schemas and the `200`, `400`, `401` and `429` Problem Details responses in `specs/001-user-authentication/contracts/auth-api.yaml`. It also asserts that the generated `LoginRequest.email` schema has **no** `format` and **no** `maxLength`.
 
 ### Implementation for User Story 1
 
-- [ ] T027 [P] [US1] Create the request and response DTOs (Java records) in `backend/src/main/java/com/ainative/ecommerce/auth/api/LoginRequest.java` and `.../auth/api/LoginResponse.java`.
+- [X] T027 [P] [US1] Create the request and response DTOs (Java records) in `backend/src/main/java/com/ainative/ecommerce/auth/api/LoginRequest.java` and `.../auth/api/LoginResponse.java`.
   - `LoginRequest`: Bean Validation per data-model.md `LoginRequest.email` and `LoginRequest.password`.
     - The email is **trimmed before Bean Validation runs**: trim it in the record's compact constructor, which runs during deserialization, before `@Valid` checks the object. The format and length checks therefore see the trimmed value.
     - Override the schema for `email` with `@Schema` (the contract's description, no `format`, no `maxLength`), so the generated OpenAPI document matches the contract, which allows surrounding spaces. If springdoc still derives `format` or `maxLength` from the validation annotations, remove them for this field with a springdoc property customizer. T026 is the check.
     - Never trim or otherwise alter `password`; validate it with `@NotEmpty`, not `@NotBlank`.
   - `LoginResponse`: fields per data-model.md `LoginResponse.token`, `LoginResponse.tokenType`, `LoginResponse.expiresAt`, `LoginResponse.role`.
   - Add OpenAPI schema annotations matching the contract.
-- [ ] T028 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`, extending `ApiException` (T017). It carries status `401`, title `Unauthorized` and detail `Invalid email or password.`, which produce the single generic body of contract `AuthenticationFailed`. Don't change `GlobalExceptionHandler`.
-- [ ] T029 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java`. Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
+- [X] T028 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`, extending `ApiException` (T017). It carries status `401`, title `Unauthorized` and detail `Invalid email or password.`, which produce the single generic body of contract `AuthenticationFailed`. Don't change `GlobalExceptionHandler`.
+- [X] T029 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java`. Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
   - Normalize the email with `EmailNormalizer`.
   - Precompute the dummy BCrypt hash at startup, and run exactly one `matches` call on every path.
   - A password over 72 UTF-8 bytes is treated as invalid.
   - A `DISABLED` status (`users.status`) returns the generic failure.
   - On success, persist an `AuthSession` in one `@Transactional` method, with `auth_sessions.expires_at` = now + `auth.session.ttl`.
   - Return the token, the expiry and `users.role`. (Depends on T012, T015, T016, T019, T027, T028.)
-- [ ] T030 [US1] Implement `AuthController.login` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`.
+- [X] T030 [US1] Implement `AuthController.login` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`.
   - Take `@Valid @RequestBody LoginRequest`, pass `request.getRemoteAddr()` as the client IP (US3 replaces this with `ClientIpResolver`), and delegate to `AuthenticationService`.
   - Return `200` with `Cache-Control: no-store`.
   - Add OpenAPI operation annotations, `security: []`, and the response codes from the contract (depends on T029).
-- [ ] T031 [US1] Add login outcome logging (research.md R14) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`.
+- [X] T031 [US1] Add login outcome logging (research.md R14) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`.
   - Log at INFO with the outcome `SUCCESS` or `FAILURE`, the user id on success only, the client IP and the request id (from the logging context set by T018).
   - Never log the password, the raw token, the token hash, or the supplied email on failure.
 
