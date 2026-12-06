@@ -123,7 +123,10 @@ listed under "Test level".
   feature 002 (User Registration), because this feature never writes password hashes.
 - **Logs**: run A1, A4, A5 and A14, then search the captured logs for the password and the
   token. There should be no matches (an integration test with a log capture appender).
-- **Architecture**: ArchUnit tests pass. Controllers depend only on services. No class
-  outside `auth` imports `auth`'s repositories or entities.
+- **Architecture**: ArchUnit tests pass. Controllers depend only on an allow-list: their own
+  module's `api` (including DTOs) and `application` packages, `auth.security`, `common`,
+  `java..`, `javax..`, `jakarta..`, `org.springframework..` and
+  `io.swagger.v3.oas.annotations..` (plan.md → Testing Approach). No class outside `auth`
+  imports `auth`'s repositories or entities.
 - **HTTPS (NFR-002)**: **deferred verification**. It's set up at deployment and can't be
   checked locally; see plan.md → *Deferred Verification*.

@@ -35,8 +35,13 @@ class ArchitectureTest {
     private static final String AUTH_INFRASTRUCTURE = BASE + ".auth.infrastructure..";
     private static final String COMMON = BASE + ".common..";
 
-    /** Framework packages controllers may use, besides the project packages in the allow-list. */
-    private static final List<String> FRAMEWORK_PACKAGES = List.of("java", "javax", "jakarta", "org.springframework");
+    /**
+     * Library packages controllers may use, besides the project packages in the allow-list:
+     * the Java, Jakarta and Spring frameworks, and the OpenAPI annotations. {@code org.slf4j} is
+     * deliberately absent: logging belongs in services (plan.md Approval Record #11, #12).
+     */
+    private static final List<String> LIBRARY_PACKAGES =
+            List.of("java", "javax", "jakarta", "org.springframework", "io.swagger.v3.oas.annotations");
 
     /** Feature modules. Add each new module here when it is created. */
     private static final String[] FEATURE_MODULES = {AUTH};
@@ -44,8 +49,9 @@ class ArchitectureTest {
     /**
      * Controllers depend only on an allow-list (plan.md → Testing Approach; Phase 2 review,
      * 2026-12-06): their own module's {@code api} (including DTOs) and {@code application}
-     * packages, {@code auth.security}, {@code common}, and the Java, Jakarta and Spring framework
-     * packages. Anything else, such as entities, repositories or another module's services, fails.
+     * packages, {@code auth.security}, {@code common}, the Java, Jakarta and Spring framework
+     * packages, and the OpenAPI annotations. Anything else, such as entities, repositories, another
+     * module's services or a logging API, fails.
      */
     @ArchTest
     static final ArchRule controllersDependOnlyOnAllowedPackages = classes()
@@ -77,7 +83,7 @@ class ArchitectureTest {
 
     private static ArchCondition<JavaClass> dependOnlyOnAllowedPackages() {
         return new ArchCondition<>("depend only on their module's api and application packages, auth.security, "
-                + "common, and Java, Jakarta and Spring framework packages") {
+                + "common, Java, Jakarta and Spring framework packages, and OpenAPI annotations") {
             @Override
             public void check(JavaClass controller, ConditionEvents events) {
                 String module = moduleOf(controller.getPackageName());
@@ -100,7 +106,7 @@ class ArchitectureTest {
                 || isInPackage(pkg, module + ".application")
                 || isInPackage(pkg, BASE + ".auth.security")
                 || isInPackage(pkg, BASE + ".common")
-                || FRAMEWORK_PACKAGES.stream().anyMatch(framework -> isInPackage(pkg, framework));
+                || LIBRARY_PACKAGES.stream().anyMatch(library -> isInPackage(pkg, library));
     }
 
     /** {@code com.ainative.ecommerce.<module>}: the first package level below the base package. */

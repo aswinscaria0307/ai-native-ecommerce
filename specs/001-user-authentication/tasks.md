@@ -123,7 +123,7 @@ that every story needs.
   - a duplicate `auth_sessions.token_hash`;
   - an orphan `auth_sessions.user_id`.
 - [X] T023 [P] Write the ArchUnit rules in `backend/src/test/java/com/ainative/ecommerce/architecture/ArchitectureTest.java`:
-  - controllers depend only on services and DTOs;
+  - controllers depend only on an allow-list: their own module's `api` (including DTOs) and `application` packages, `auth.security`, `common`, `java..`, `javax..`, `jakarta..`, `org.springframework..` and `io.swagger.v3.oas.annotations..` (plan.md → Testing Approach; Approval Record #11, #12);
   - `auth.domain` and `auth.infrastructure` aren't accessed from outside `auth`;
   - `common` doesn't depend on feature modules;
   - repositories aren't used by controllers.
