@@ -5,6 +5,8 @@ import com.ainative.ecommerce.auth.domain.AuthSession;
 import com.ainative.ecommerce.auth.domain.User;
 import com.ainative.ecommerce.auth.infrastructure.AuthSessionRepository;
 import com.ainative.ecommerce.auth.infrastructure.UserRepository;
+import com.ainative.ecommerce.auth.api.AuthenticatedUser;
+import com.ainative.ecommerce.auth.api.AuthenticationService;
 import com.ainative.ecommerce.common.web.RequestIdFilter;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -19,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -114,6 +117,29 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         // The only transaction in a login: writes only, no BCrypt (step 7).
         transactions.executeWithoutResult(status -> authSessionRepository.save(session));
         return new LoginResult(token, expiresAt, user.getRole());
+    }
+
+    /**
+     * Resolves a raw bearer token to the authenticated user (research.md R1; FR-004): token →
+     * SHA-256 hash → valid session → user → role. Revoked or expired sessions and disabled
+     * accounts give an empty result.
+     */
+    @Override
+    public Optional<AuthenticatedUser> authenticate(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return Optional.empty();
+        }
+        return authSessionRepository.findValidByTokenHash(sessionTokenService.hash(rawToken), clock.instant())
+                .map(session -> new AuthenticatedUser(
+                        session.getUser().getId(), session.getUser().getRole(), session.getId()));
+    }
+
+    /** Revokes only the given session (FR-005); the user's other sessions stay valid. */
+    @Override
+    @Transactional
+    public void logout(UUID sessionId) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        authSessionRepository.findById(sessionId).ifPresent(session -> session.revoke(now));
     }
 
     private static String requestId() {

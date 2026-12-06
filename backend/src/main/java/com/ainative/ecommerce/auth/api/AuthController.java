@@ -1,12 +1,12 @@
 package com.ainative.ecommerce.auth.api;
 
-import com.ainative.ecommerce.auth.application.AuthenticationService;
-import com.ainative.ecommerce.auth.application.AuthenticationService.LoginResult;
+import com.ainative.ecommerce.auth.api.AuthenticationService.LoginResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -63,5 +64,22 @@ public class AuthController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(LoginResponse.bearer(result.token(), result.expiresAt(), result.role()));
+    }
+
+    @PostMapping("/logout")
+    @Operation(operationId = "logout", summary = "End the current session.", description = """
+            Revokes only the session tied to the presented token. The server rejects that token \
+            immediately after this call. The user's other sessions stay valid (FR-005).""")
+    @SecurityRequirement(name = AuthOpenApiConfig.BEARER_AUTH)
+    @ApiResponse(responseCode = "204", description = "The session was revoked. No content.")
+    @ApiResponse(responseCode = "401", description = """
+            The bearer token is missing, malformed, unknown, expired (8 hours after issue), or revoked, \
+            or belongs to an account that has since been disabled (FR-003).""",
+            headers = @Header(name = "WWW-Authenticate", schema = @Schema(type = "string", example = "Bearer")),
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(ref = PROBLEM_DETAIL)))
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal AuthenticatedUser user) {
+        // Only reached with a valid token: the security filter chain answers everything else with 401.
+        authenticationService.logout(user.sessionId());
+        return ResponseEntity.noContent().build();
     }
 }

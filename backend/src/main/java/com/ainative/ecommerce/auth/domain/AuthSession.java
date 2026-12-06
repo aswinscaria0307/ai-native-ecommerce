@@ -80,4 +80,15 @@ public class AuthSession {
     public Instant getRevokedAt() {
         return revokedAt;
     }
+
+    /**
+     * Revokes the session at logout (FR-005). Revocation is terminal: revoking an already revoked
+     * session keeps the original time.
+     */
+    public void revoke(Instant now) {
+        Objects.requireNonNull(now, "now");
+        if (revokedAt == null) {
+            revokedAt = now;
+        }
+    }
 }

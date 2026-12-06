@@ -117,6 +117,8 @@ PASS. No violations, so *Complexity Tracking* is empty.
 | 10 | Spring Boot default user | ✅ Approved 2026-12-06 (Phase 2 review): `UserDetailsServiceAutoConfiguration` is excluded through `spring.autoconfigure.exclude` in `application.yml`. Authentication uses Bearer tokens only (ADR-002), and without the exclusion Spring Boot creates an unused in-memory user and logs its generated password at startup, which constitution §VII forbids. | `backend/src/main/resources/application.yml`; tasks.md T019 |
 | 11 | Controller dependency allow-list | ✅ Approved 2026-12-06 (Phase 2 review): ArchUnit checks controllers against an allow-list instead of a ban: their own module's `api` (including DTOs) and `application` packages, `auth.security`, `common`, `java..`, `javax..`, `jakarta..`, `org.springframework..`, and `io.swagger.v3.oas.annotations..` (so controllers can carry OpenAPI annotations for the contract, T026/T034). Every other dependency fails. | `ArchitectureTest`; Testing Approach row *Architecture*; tasks.md T023; quickstart.md §4 |
 | 12 | No logging in controllers | ✅ Approved 2026-12-06 (Phase 2 review): `org.slf4j` is **not** on the controller allow-list. Login event logging (research.md R14) belongs in the service layer, so controllers don't log directly. | `ArchitectureTest`; research.md R14 |
+| 13 | No package cycles within modules | ✅ Approved 2026-12-07 (Phase 4 review): an ArchUnit rule requires the first-level packages of each module (`<module>.api`, `.application`, `.domain`, `.infrastructure`, `.security`) to be free of cycles. All modules' packages are sliced the same way, so a cycle that crosses modules is reported too. | `ArchitectureTest.noPackageCyclesWithinModules`; Testing Approach row *Architecture* |
+| 14 | Public auth types in `auth.api` | ✅ Approved 2026-12-07 (Phase 4 review): `auth.api` holds the auth module's public contract: `Role`, `AuthenticatedUser` (moved from `auth.security`) and the `AuthenticationService` interface with `LoginResult` (moved from `auth.application`), next to the controller and DTOs. `AuthenticationServiceImpl` stays in `auth.application`. Dependencies now run one way: `application` → `api`, `domain` → `api`, `security` → `api`/`application`; `api` depends on nothing else in `auth`. | data-model.md → *Non-persistent domain types*; tasks.md T029, T035, T037; Project Structure |
 
 ## Request Flows
 
@@ -197,7 +199,7 @@ request arrives from the trusted Next.js server.
 | Unit | JUnit 5 and Mockito, with an injected `Clock` | `EmailNormalizer`; `ClientIpResolver` (untrusted source ignores `X-Forwarded-For`, right-to-left walk, forged left-most entry, invalid entries, IPv6); `AuthenticationService` (every branch, plus one `matches` call on every failure path, R6); `LoginRateLimiter` (both limits, window boundaries, which failures count, pair reset doesn't affect the per-IP count); `SessionTokenService` (token length and entropy source, hashing); expiry using a fixed `Clock`. |
 | Integration | Spring Boot Test, MockMvc and **Testcontainers PostgreSQL** (a single container shared through a base class) | Every scenario A1–A20 in [quickstart.md](./quickstart.md#3-acceptance-scenarios): status codes, byte-identical 401 and 429 bodies, database state (hashes only, status unchanged after the rate limit, `pair_reset_at` set on success), the disabled-after-login rejection (A18), 8-hour expiry (A19), retention deletion (A13d), Flyway migrations on a real PostgreSQL, constraint checks, and a log-capture assertion that no secrets are logged. |
 | Contract | Integration test | The generated `/v3/api-docs` includes both endpoints with the schemas and status codes in `contracts/auth-api.yaml`. |
-| Architecture | ArchUnit | Controllers depend only on an **allow-list**: their own module's `api` (including DTOs) and `application` packages, `auth.security`, `common`, the Java, Jakarta and Spring framework packages (`java..`, `javax..`, `jakarta..`, `org.springframework..`), and the OpenAPI annotations (`io.swagger.v3.oas.annotations..`). Any other dependency fails the rule, including `org.slf4j` (Phase 2 review, 2026-12-06; Approval Record #11, #12). Controllers never use repositories. Repositories and entities in `auth` aren't used outside `auth`. No `common` → feature-module dependencies. |
+| Architecture | ArchUnit | Controllers depend only on an **allow-list**: their own module's `api` (including DTOs) and `application` packages, `auth.security`, `common`, the Java, Jakarta and Spring framework packages (`java..`, `javax..`, `jakarta..`, `org.springframework..`), and the OpenAPI annotations (`io.swagger.v3.oas.annotations..`). Any other dependency fails the rule, including `org.slf4j` (Phase 2 review, 2026-12-06; Approval Record #11, #12). Controllers never use repositories. Repositories and entities in `auth` aren't used outside `auth`. No `common` → feature-module dependencies. **No package cycles**: each first-level package of a module (`auth.api`, `auth.application`, `auth.domain`, `auth.infrastructure`, `auth.security`, `common.*`) is a slice, and the slices must be free of cycles (Approval Record #13). |
 | Frontend unit | Vitest + React Testing Library | Login form messages for 400, 401 and 429; Route Handlers set the cookie with every required attribute (A21); the CSRF guard rejects a foreign or missing Origin with 403 and a non-JSON body with 415 (A22, A23); logout clears the cookie; the token never appears in a response body sent to the browser. |
 | End-to-end | Playwright | Critical journey: log in → see the logged-in state → log out → a protected request fails. |
 
@@ -259,14 +261,16 @@ backend/
 │   │   └── web/                   # RequestIdFilter (MDC requestId + X-Request-Id header)
 │   └── auth/                      # Authentication module
 │       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs; Role (public);
-│       │                          # AuthOpenApiConfig (aligns generated LoginRequest schema with the contract)
-│       ├── application/           # AuthenticationService (public interface + impl),
+│       │                          # AuthOpenApiConfig (aligns generated LoginRequest schema with the contract);
+│       │                          # AuthenticatedUser principal (public); AuthenticationService
+│       │                          # (public interface, with LoginResult)
+│       ├── application/           # AuthenticationServiceImpl,
 │       │                          # LoginRateLimiter, SessionTokenService, EmailNormalizer,
 │       │                          # LoginAttemptRetentionTask (@Scheduled)
 │       ├── domain/                # User, AuthSession, LoginAttempt entities (public); AccountStatus
 │       ├── infrastructure/        # Spring Data JPA repositories
 │       └── security/              # SecurityConfig, BearerTokenAuthenticationFilter,
-│                                  # AuthenticatedUser principal, ClientIpResolver,
+│                                  # ClientIpResolver,
 │                                  # ProblemDetail entry point
 ├── src/main/resources/
 │   ├── application.yml            # References env vars only

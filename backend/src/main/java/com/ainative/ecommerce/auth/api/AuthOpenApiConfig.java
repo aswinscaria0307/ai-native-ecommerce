@@ -1,5 +1,7 @@
 package com.ainative.ecommerce.auth.api;
 
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import io.swagger.v3.oas.models.media.Schema;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -10,7 +12,12 @@ import org.springframework.context.annotation.Configuration;
  * ({@code contracts/auth-api.yaml}; tasks.md T026, T027).
  */
 @Configuration(proxyBeanMethods = false)
+@SecurityScheme(name = AuthOpenApiConfig.BEARER_AUTH, type = SecuritySchemeType.HTTP, scheme = "bearer",
+        description = "Opaque session token returned by `POST /auth/login`.")
 public class AuthOpenApiConfig {
+
+    /** The contract's security scheme for endpoints that need a bearer token. */
+    public static final String BEARER_AUTH = "bearerAuth";
 
     /**
      * Adjusts two {@code LoginRequest} properties that swagger-core derives from Bean Validation

@@ -2,6 +2,7 @@ package com.ainative.ecommerce.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -80,6 +81,19 @@ class ArchitectureTest {
             .that().resideInAPackage(COMMON)
             .should().dependOnClassesThat().resideInAnyPackage(FEATURE_MODULES)
             .because("shared code never depends on business modules (architecture §9)");
+
+    /**
+     * No package cycles inside a module (plan.md → Testing Approach; Phase 4 review, 2026-12-07).
+     * Each slice is one first-level package of a module, such as {@code auth.api} or
+     * {@code auth.application}, including its subpackages. Because every module's packages are
+     * sliced the same way, a cycle that crosses modules is reported too.
+     */
+    @ArchTest
+    static final ArchRule noPackageCyclesWithinModules = slices()
+            .matching(BASE + ".(*).(*)..")
+            .namingSlices("$1.$2")
+            .should().beFreeOfCycles()
+            .because("layers of a module depend on each other in one direction only (constitution §III)");
 
     private static ArchCondition<JavaClass> dependOnlyOnAllowedPackages() {
         return new ArchCondition<>("depend only on their module's api and application packages, auth.security, "

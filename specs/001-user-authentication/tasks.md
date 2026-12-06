@@ -169,7 +169,7 @@ MockMvc. Nothing from US2–US4 is needed.
   - `LoginResponse`: fields per data-model.md `LoginResponse.token`, `LoginResponse.tokenType`, `LoginResponse.expiresAt`, `LoginResponse.role`.
   - Add OpenAPI schema annotations matching the contract.
 - [X] T028 [P] [US1] Create the exception `InvalidCredentialsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/InvalidCredentialsException.java`, extending `ApiException` (T017). It carries status `401`, title `Unauthorized` and detail `Invalid email or password.`, which produce the single generic body of contract `AuthenticationFailed`. Don't change `GlobalExceptionHandler`.
-- [X] T029 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java`. Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
+- [X] T029 [US1] Create the public interface `AuthenticationService` (`login(email, password, clientIp)`) in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthenticationService.java` (the module's public `auth.api` package; moved from `auth.application` in the Phase 4 review, 2026-12-07, to break the `api` ↔ `application` package cycle). Implement it in `.../auth/application/AuthenticationServiceImpl.java` following plan.md → *Request Flows → Login*, steps 2 and 4–7. The rate-limit step 3 and the pair reset are added in US3.
   - Normalize the email with `EmailNormalizer`.
   - Precompute the dummy BCrypt hash at startup, and run exactly one `matches` call on every path.
   - A password over 72 UTF-8 bytes is treated as invalid.
@@ -203,28 +203,28 @@ through US1 when it's available.
 
 ### Tests for User Story 2 ⚠️ (write first; must fail)
 
-- [ ] T032 [P] [US2] Write the unit test `BearerTokenAuthenticationFilterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/BearerTokenAuthenticationFilterTest.java`. Cover:
+- [X] T032 [P] [US2] Write the unit test `BearerTokenAuthenticationFilterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/BearerTokenAuthenticationFilterTest.java`. Cover:
   - a missing header, a non-Bearer scheme, or an empty token → no authentication;
   - a valid token → `AuthenticatedUser` in the `SecurityContext` with the right `role`;
   - an unknown token → no authentication.
-- [ ] T033 [P] [US2] Write the integration test `SessionAndLogoutIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/SessionAndLogoutIT.java`. Cover:
+- [X] T033 [P] [US2] Write the integration test `SessionAndLogoutIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/SessionAndLogoutIT.java`. Cover:
   - quickstart A14: logout returns `204`, and reusing the token returns `401`;
   - A15: other sessions still work;
   - A16: a missing, garbage or expired token gets `401` with `WWW-Authenticate: Bearer`;
   - A18: after `users.status` is set to `DISABLED`, the token gets `401`;
   - A19: after the test `Clock` moves forward 8 h, the token gets `401`;
   - A20: `AuthenticationService.authenticate(token)` returns role `CUSTOMER` or `ADMIN`.
-- [ ] T034 [P] [US2] Write the contract test `LogoutContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LogoutContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/logout` with `bearerAuth`, `204` and a `401` Problem Details response, as in `specs/001-user-authentication/contracts/auth-api.yaml`.
+- [X] T034 [P] [US2] Write the contract test `LogoutContractIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LogoutContractIT.java`. It checks that `/v3/api-docs` declares `POST /api/v1/auth/logout` with `bearerAuth`, `204` and a `401` Problem Details response, as in `specs/001-user-authentication/contracts/auth-api.yaml`.
 
 ### Implementation for User Story 2
 
-- [ ] T035 [P] [US2] Create the public principal record `AuthenticatedUser(userId, role, sessionId)` (data-model.md → `AuthenticatedUser`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/AuthenticatedUser.java`. It's the only auth type other modules may depend on.
-- [ ] T036 [US2] Add a valid-session lookup to `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/AuthSessionRepository.java`. It finds a session by `auth_sessions.token_hash` where `auth_sessions.revoked_at IS NULL`, `auth_sessions.expires_at > :now`, and the joined `users.status = 'ACTIVE'` (data-model.md → *A session is valid when*). `:now` comes from the injected `Clock`.
-- [ ] T037 [US2] Add `authenticate(rawToken) → Optional<AuthenticatedUser>` and `logout(sessionId)` to `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationService.java` and `AuthenticationServiceImpl.java`.
+- [X] T035 [P] [US2] Create the public principal record `AuthenticatedUser(userId, role, sessionId)` (data-model.md → `AuthenticatedUser`) in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthenticatedUser.java`, in the public `auth.api` package next to `Role` (moved from `auth.security` in the Phase 4 review, 2026-12-07, to break the `application` ↔ `security` package cycle). It's the only auth type other modules may depend on.
+- [X] T036 [US2] Add a valid-session lookup to `backend/src/main/java/com/ainative/ecommerce/auth/infrastructure/AuthSessionRepository.java`. It finds a session by `auth_sessions.token_hash` where `auth_sessions.revoked_at IS NULL`, `auth_sessions.expires_at > :now`, and the joined `users.status = 'ACTIVE'` (data-model.md → *A session is valid when*). `:now` comes from the injected `Clock`.
+- [X] T037 [US2] Add `authenticate(rawToken) → Optional<AuthenticatedUser>` and `logout(sessionId)` to `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthenticationService.java` and `.../auth/application/AuthenticationServiceImpl.java`.
   - `authenticate` hashes the token with `SessionTokenService` and uses the T036 lookup.
   - `logout` sets `auth_sessions.revoked_at` = now on that session only, in one `@Transactional` method (depends on T035, T036).
-- [ ] T038 [US2] Implement `BearerTokenAuthenticationFilter` (a `OncePerRequestFilter`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/BearerTokenAuthenticationFilter.java`. Register it in `.../auth/security/SecurityConfig.java` before `AnonymousAuthenticationFilter`. Unauthenticated requests to protected paths go to `ProblemDetailAuthenticationEntryPoint` (depends on T037).
-- [ ] T039 [US2] Implement `AuthController.logout` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`. It takes `@AuthenticationPrincipal AuthenticatedUser`, delegates to `AuthenticationService.logout(sessionId)`, and returns `204`. Add OpenAPI annotations with `bearerAuth` (depends on T037, T038).
+- [X] T038 [US2] Implement `BearerTokenAuthenticationFilter` (a `OncePerRequestFilter`) in `backend/src/main/java/com/ainative/ecommerce/auth/security/BearerTokenAuthenticationFilter.java`. Register it in `.../auth/security/SecurityConfig.java` before `AnonymousAuthenticationFilter`. Unauthenticated requests to protected paths go to `ProblemDetailAuthenticationEntryPoint` (depends on T037).
+- [X] T039 [US2] Implement `AuthController.logout` in `backend/src/main/java/com/ainative/ecommerce/auth/api/AuthController.java`. It takes `@AuthenticationPrincipal AuthenticatedUser`, delegates to `AuthenticationService.logout(sessionId)`, and returns `204`. Add OpenAPI annotations with `bearerAuth` (depends on T037, T038).
 
 **Checkpoint**: US1 and US2 both work on their own, and T032–T034 pass.
 

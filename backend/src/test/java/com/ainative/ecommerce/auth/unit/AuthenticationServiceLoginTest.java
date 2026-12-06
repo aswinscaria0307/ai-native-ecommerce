@@ -13,7 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.ainative.ecommerce.auth.api.Role;
 import com.ainative.ecommerce.auth.application.AuthProperties;
-import com.ainative.ecommerce.auth.application.AuthenticationService.LoginResult;
+import com.ainative.ecommerce.auth.api.AuthenticationService.LoginResult;
 import com.ainative.ecommerce.auth.application.AuthenticationServiceImpl;
 import com.ainative.ecommerce.auth.application.EmailNormalizer;
 import com.ainative.ecommerce.auth.application.InvalidCredentialsException;
