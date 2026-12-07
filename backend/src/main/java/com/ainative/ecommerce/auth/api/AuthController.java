@@ -34,9 +34,11 @@ public class AuthController {
     private static final String VALIDATION_PROBLEM_DETAIL = "#/components/schemas/ValidationProblemDetail";
 
     private final AuthenticationService authenticationService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuthController(AuthenticationService authenticationService) {
+    public AuthController(AuthenticationService authenticationService, ClientIpResolver clientIpResolver) {
         this.authenticationService = authenticationService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -59,8 +61,9 @@ public class AuthController {
     @ApiResponse(responseCode = "429", description = "Too many failed attempts for this email and IP address, or for this IP address.",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(ref = PROBLEM_DETAIL)))
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-        // US3 replaces the connection address with ClientIpResolver (trusted proxies, R8).
-        LoginResult result = authenticationService.login(request.email(), request.password(), httpRequest.getRemoteAddr());
+        // The client IP honours X-Forwarded-For only from trusted proxies (R8).
+        LoginResult result = authenticationService.login(request.email(), request.password(),
+                clientIpResolver.resolve(httpRequest));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(LoginResponse.bearer(result.token(), result.expiresAt(), result.role()));

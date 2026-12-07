@@ -121,13 +121,15 @@ class LoginIT extends PostgresIntegrationTest {
         fixtures.customer("jane@shop.com");
         fixtures.disabled("disabled@shop.com");
 
-        MockHttpServletResponse wrongPassword = assertGeneric401(login("jane@shop.com", "wrong-password"));
+        // Six failures: each from its own IP, so the per-IP rate limit (US3, 5 per 15 minutes)
+        // doesn't turn the sixth into a 429.
+        MockHttpServletResponse wrongPassword = assertGeneric401(login("jane@shop.com", "wrong-password", "198.51.100.1"));
         List<MockHttpServletResponse> others = List.of(
-                assertGeneric401(login("ghost@shop.com", AuthFixtures.PASSWORD)),       // A5 unknown email
-                assertGeneric401(login("disabled@shop.com", AuthFixtures.PASSWORD)),    // A6 disabled, correct
-                assertGeneric401(login("disabled@shop.com", "wrong-password")),         // A7 disabled, wrong
-                assertGeneric401(login("jane@shop.com", "   ")),                        // A7a all whitespace
-                assertGeneric401(login("jane@shop.com", "é".repeat(37))));              // over 72 UTF-8 bytes
+                assertGeneric401(login("ghost@shop.com", AuthFixtures.PASSWORD, "198.51.100.2")),    // A5 unknown email
+                assertGeneric401(login("disabled@shop.com", AuthFixtures.PASSWORD, "198.51.100.3")), // A6 disabled, correct
+                assertGeneric401(login("disabled@shop.com", "wrong-password", "198.51.100.4")),      // A7 disabled, wrong
+                assertGeneric401(login("jane@shop.com", "   ", "198.51.100.5")),                     // A7a all whitespace
+                assertGeneric401(login("jane@shop.com", "é".repeat(37), "198.51.100.6")));           // over 72 UTF-8 bytes
 
         for (MockHttpServletResponse other : others) {
             assertThat(other.getContentAsByteArray()).isEqualTo(wrongPassword.getContentAsByteArray());
@@ -204,6 +206,15 @@ class LoginIT extends PostgresIntegrationTest {
 
     private ResultActions login(String email, String password) throws Exception {
         return postJson(objectMapper.writeValueAsString(Map.of("email", email, "password", password)));
+    }
+
+    private ResultActions login(String email, String password, String remoteAddr) throws Exception {
+        return mockMvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("email", email, "password", password)))
+                .with(request -> {
+                    request.setRemoteAddr(remoteAddr);
+                    return request;
+                }));
     }
 
     private ResultActions postJson(String body) throws Exception {

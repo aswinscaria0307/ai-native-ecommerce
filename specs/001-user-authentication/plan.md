@@ -119,6 +119,7 @@ PASS. No violations, so *Complexity Tracking* is empty.
 | 12 | No logging in controllers | ✅ Approved 2026-12-06 (Phase 2 review): `org.slf4j` is **not** on the controller allow-list. Login event logging (research.md R14) belongs in the service layer, so controllers don't log directly. | `ArchitectureTest`; research.md R14 |
 | 13 | No package cycles within modules | ✅ Approved 2026-12-07 (Phase 4 review): an ArchUnit rule requires the first-level packages of each module (`<module>.api`, `.application`, `.domain`, `.infrastructure`, `.security`) to be free of cycles. All modules' packages are sliced the same way, so a cycle that crosses modules is reported too. | `ArchitectureTest.noPackageCyclesWithinModules`; Testing Approach row *Architecture* |
 | 14 | Public auth types in `auth.api` | ✅ Approved 2026-12-07 (Phase 4 review): `auth.api` holds the auth module's public contract: `Role`, `AuthenticatedUser` (moved from `auth.security`) and the `AuthenticationService` interface with `LoginResult` (moved from `auth.application`), next to the controller and DTOs. `AuthenticationServiceImpl` stays in `auth.application`. Dependencies now run one way: `application` → `api`, `domain` → `api`, `security` → `api`/`application`; `api` depends on nothing else in `auth`. | data-model.md → *Non-persistent domain types*; tasks.md T029, T035, T037; Project Structure |
+| 15 | `ClientIpResolver` interface in `auth.api` | ✅ Approved 2026-12-07 (Phase 5 implementation): T049 had `AuthController` (`auth.api`) use `ClientIpResolver`, which T046 placed in `auth.security`. Because `auth.security` already depends on `auth.api`, that made an `api` → `security` → `api` cycle, which broke #13 and #14. Following the #14 pattern, `ClientIpResolver` is now a public interface in `auth.api`, and `TrustedProxyClientIpResolver` in `auth.security` implements it. The controller depends only on `auth.api`. | tasks.md T040, T046, T049; Project Structure; `ArchitectureTest.noPackageCyclesWithinModules` |
 
 ## Request Flows
 
@@ -263,14 +264,16 @@ backend/
 │       ├── api/                   # AuthController; LoginRequest/LoginResponse DTOs; Role (public);
 │       │                          # AuthOpenApiConfig (aligns generated LoginRequest schema with the contract);
 │       │                          # AuthenticatedUser principal (public); AuthenticationService
-│       │                          # (public interface, with LoginResult)
+│       │                          # (public interface, with LoginResult); ClientIpResolver
+│       │                          # (public interface; Approval Record #15)
 │       ├── application/           # AuthenticationServiceImpl,
 │       │                          # LoginRateLimiter, SessionTokenService, EmailNormalizer,
-│       │                          # LoginAttemptRetentionTask (@Scheduled)
+│       │                          # LoginAttemptRetentionTask (@Scheduled) + AuthSchedulingConfig,
+│       │                          # TooManyAttemptsException, IpLiterals (IP literal parsing, no DNS)
 │       ├── domain/                # User, AuthSession, LoginAttempt entities (public); AccountStatus
 │       ├── infrastructure/        # Spring Data JPA repositories
 │       └── security/              # SecurityConfig, BearerTokenAuthenticationFilter,
-│                                  # ClientIpResolver,
+│                                  # TrustedProxyClientIpResolver (implements ClientIpResolver),
 │                                  # ProblemDetail entry point
 ├── src/main/resources/
 │   ├── application.yml            # References env vars only

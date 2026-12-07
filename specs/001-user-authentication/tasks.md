@@ -245,7 +245,7 @@ because it extends `AuthenticationServiceImpl.login`.
 
 ### Tests for User Story 3 ⚠️ (write first; must fail)
 
-- [ ] T040 [P] [US3] Write the unit test `ClientIpResolverTest` (research.md R8; quickstart A13c) in `backend/src/test/java/com/ainative/ecommerce/auth/unit/ClientIpResolverTest.java`. Cover:
+- [X] T040 [P] [US3] Write the unit test `ClientIpResolverTest` (research.md R8; quickstart A13c) in `backend/src/test/java/com/ainative/ecommerce/auth/unit/ClientIpResolverTest.java`. It tests the `TrustedProxyClientIpResolver` implementation (T046). Cover:
   - an untrusted remote address → `X-Forwarded-For` is ignored;
   - a trusted remote address → the header is read right to left, skipping trusted entries;
   - a forged left-most entry is ignored;
@@ -253,44 +253,44 @@ because it extends `AuthenticationServiceImpl.login`.
   - an invalid entry → the remote address;
   - IPv6 addresses;
   - an empty `auth.trusted-proxies` list by default.
-- [ ] T041 [P] [US3] Write the unit test `LoginRateLimiterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/LoginRateLimiterTest.java`. Cover:
+- [X] T041 [P] [US3] Write the unit test `LoginRateLimiterTest` in `backend/src/test/java/com/ainative/ecommerce/auth/unit/LoginRateLimiterTest.java`. Cover:
   - each limit blocks at 5 failures;
   - the window boundary at exactly 15 min, with a fixed `Clock`;
   - a pair reset doesn't change the per-IP count;
   - rate-limited and `400` requests aren't recorded.
-- [ ] T042 [P] [US3] Write the integration test `RateLimitIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/RateLimitIT.java`. Use MockMvc `remoteAddr` and headers. Cover:
+- [X] T042 [P] [US3] Write the integration test `RateLimitIT` in `backend/src/test/java/com/ainative/ecommerce/auth/integration/RateLimitIT.java`. Use MockMvc `remoteAddr` and headers. Cover:
   - quickstart A9 and A10;
   - A11: identical `429` bodies, and `login_attempts` rows recorded identically for registered and unknown emails;
   - A12, A13, A13a and A13b;
   - A13c: the IP is recorded in `login_attempts.ip_address` according to trust;
   - the account's `users.status` is unchanged after limiting;
   - A17: `400` validation responses (missing email, malformed email, empty password) insert no `login_attempts` row and don't count towards either limit; after more than 5 of them from one IP, a valid login from that IP still gets `200`.
-- [ ] T043 [P] [US3] Write the integration test `LoginAttemptRetentionIT` (quickstart A13d) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginAttemptRetentionIT.java`. Invoke the retention task directly: rows with `login_attempts.attempted_at` older than 24 h are deleted, and newer rows remain.
+- [X] T043 [P] [US3] Write the integration test `LoginAttemptRetentionIT` (quickstart A13d) in `backend/src/test/java/com/ainative/ecommerce/auth/integration/LoginAttemptRetentionIT.java`. Invoke the retention task directly: rows with `login_attempts.attempted_at` older than 24 h are deleted, and newer rows remain.
 
 ### Implementation for User Story 3
 
-- [ ] T044 [US3] Create the Flyway migration `backend/src/main/resources/db/migration/V3__create_login_attempts.sql` for these columns, with their constraints and the three indexes from data-model.md: `login_attempts.id`, `login_attempts.email`, `login_attempts.ip_address`, `login_attempts.attempted_at`, `login_attempts.pair_reset_at`. Extend `MigrationConstraintsIT` (T022) to cover the `login_attempts.pair_reset_at` `CHECK`.
-- [ ] T045 [P] [US3] Create the entity `LoginAttempt` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/LoginAttempt.java`, mapping `login_attempts.*` (data-model.md). Map `login_attempts.ip_address` as `INET` through a Hibernate column type or converter. Create `LoginAttemptRepository` in `.../auth/infrastructure/LoginAttemptRepository.java` with four queries from data-model.md → *Counting rules*:
+- [X] T044 [US3] Create the Flyway migration `backend/src/main/resources/db/migration/V3__create_login_attempts.sql` for these columns, with their constraints and the three indexes from data-model.md: `login_attempts.id`, `login_attempts.email`, `login_attempts.ip_address`, `login_attempts.attempted_at`, `login_attempts.pair_reset_at`. Extend `MigrationConstraintsIT` (T022) to cover the `login_attempts.pair_reset_at` `CHECK`.
+- [X] T045 [P] [US3] Create the entity `LoginAttempt` in `backend/src/main/java/com/ainative/ecommerce/auth/domain/LoginAttempt.java`, mapping `login_attempts.*` (data-model.md). Map `login_attempts.ip_address` as `INET` through a Hibernate column type or converter. Create `LoginAttemptRepository` in `.../auth/infrastructure/LoginAttemptRepository.java` with four queries from data-model.md → *Counting rules*:
   - `countPairFailures(email, ip, windowStart)`;
   - `countIpFailures(ip, windowStart)`;
   - `markPairReset(email, ip, now)`;
   - `deleteOlderThan(cutoff)`.
-- [ ] T046 [P] [US3] Implement `ClientIpResolver` (research.md R8) in `backend/src/main/java/com/ainative/ecommerce/auth/security/ClientIpResolver.java`. It parses `auth.trusted-proxies` as IPv4 and IPv6 CIDR ranges, using the JDK only.
-- [ ] T047 [US3] Implement `LoginRateLimiter` (research.md R7) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginRateLimiter.java`:
+- [X] T046 [P] [US3] Create the public interface `ClientIpResolver` (`resolve(HttpServletRequest) → String`) in `backend/src/main/java/com/ainative/ecommerce/auth/api/ClientIpResolver.java`. Implement it as `TrustedProxyClientIpResolver` (research.md R8) in `backend/src/main/java/com/ainative/ecommerce/auth/security/TrustedProxyClientIpResolver.java`. The implementation parses `auth.trusted-proxies` as IPv4 and IPv6 CIDR ranges, using the JDK only. The interface sits in `auth.api` so the controller doesn't depend on `auth.security`, which would make a package cycle (plan.md Approval Record #15, changed during Phase 5 implementation, 2026-12-07).
+- [X] T047 [US3] Implement `LoginRateLimiter` (research.md R7) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginRateLimiter.java`:
   - `checkAllowed(email, ip)` throws `TooManyAttemptsException`;
   - `recordFailure(email, ip)` runs with `@Transactional(propagation = REQUIRES_NEW)`;
-  - `resetPair(email, ip)` joins the caller's transaction.
+  - `resetPair(email, ip)` joins the caller's transaction (`Propagation.MANDATORY`, so it fails if no transaction is open).
 
   It uses `AuthProperties` and the `Clock` (depends on T045).
-- [ ] T048 [US3] Create `TooManyAttemptsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/TooManyAttemptsException.java`, extending `ApiException` (T017). It carries status `429`, title `Too Many Requests` and detail `Too many attempts. Please try again later.`, which produce the single generic body of contract `TooManyAttempts`, with no `Retry-After` header. Don't change `GlobalExceptionHandler`.
-- [ ] T049 [US3] Integrate rate limiting into `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`, following plan.md → *Request Flows → Login* steps 3, 6 and 7.
+- [X] T048 [US3] Create `TooManyAttemptsException` in `backend/src/main/java/com/ainative/ecommerce/auth/application/TooManyAttemptsException.java`, extending `ApiException` (T017). It carries status `429`, title `Too Many Requests` and detail `Too many attempts. Please try again later.`, which produce the single generic body of contract `TooManyAttempts`, with no `Retry-After` header. Don't change `GlobalExceptionHandler`.
+- [X] T049 [US3] Integrate rate limiting into `backend/src/main/java/com/ainative/ecommerce/auth/application/AuthenticationServiceImpl.java`, following plan.md → *Request Flows → Login* steps 3, 6 and 7.
   - Call `checkAllowed` before the user lookup.
   - Call `recordFailure` on every counted failure.
   - Call `resetPair` in the same transaction as session creation.
   - Log the `RATE_LIMITED` outcome (R14).
 
-  Update `.../auth/api/AuthController.java` to use `ClientIpResolver` instead of `getRemoteAddr()` (depends on T046, T047, T048).
-- [ ] T050 [US3] Implement `LoginAttemptRetentionTask` (`@Scheduled(fixedDelayString = "${auth.rate-limit.cleanup-interval}")`, deleting rows older than `auth.rate-limit.retention`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginAttemptRetentionTask.java`. Enable scheduling in `.../auth/application/AuthSchedulingConfig.java` (`@EnableScheduling`). Add a code comment that references plan.md → *Open Issues* #3 (depends on T045).
+  Update `.../auth/api/AuthController.java` to use the `ClientIpResolver` interface from `auth.api` instead of `getRemoteAddr()` (depends on T046, T047, T048).
+- [X] T050 [US3] Implement `LoginAttemptRetentionTask` (`@Scheduled(fixedDelayString = "${auth.rate-limit.cleanup-interval}")`, deleting rows older than `auth.rate-limit.retention`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginAttemptRetentionTask.java`. Enable scheduling in `.../auth/application/AuthSchedulingConfig.java` (`@EnableScheduling`). Add a code comment that references plan.md → *Open Issues* #3 (depends on T045).
 
 **Checkpoint**: US1–US3 work, and T040–T043 pass.
 

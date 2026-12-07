@@ -29,6 +29,8 @@ class MigrationConstraintsIT extends PostgresIntegrationTest {
     private static final String UNIQUE_VIOLATION = "23505";
     private static final String CHECK_VIOLATION = "23514";
     private static final String FOREIGN_KEY_VIOLATION = "23503";
+    private static final String NOT_NULL_VIOLATION = "23502";
+    private static final String INVALID_TEXT_REPRESENTATION = "22P02";
 
     private static final String HASH = "$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
 
@@ -36,13 +38,13 @@ class MigrationConstraintsIT extends PostgresIntegrationTest {
     private Flyway flyway;
 
     @Test
-    void flywayAppliesV1AndV2Cleanly() {
+    void flywayAppliesV1ToV3Cleanly() {
         List<String> applied = jdbcTemplate.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
         List<Boolean> failed = jdbcTemplate.queryForList(
                 "SELECT success FROM flyway_schema_history WHERE NOT success", Boolean.class);
 
-        assertThat(applied).startsWith("1", "2");
+        assertThat(applied).startsWith("1", "2", "3");
         assertThat(failed).isEmpty();
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
@@ -144,7 +146,70 @@ class MigrationConstraintsIT extends PostgresIntegrationTest {
         assertThat(user.password()).isEqualTo(AuthFixtures.PASSWORD);
     }
 
+    // --- login_attempts (tasks.md T044) ---
+
+    @Test
+    void acceptsAFailureWithDefaultTimestampAndNoReset() {
+        jdbcTemplate.update("INSERT INTO login_attempts (email, ip_address) VALUES (?, ?::inet)",
+                "unregistered@example.com", "2001:db8::1");
+
+        var row = jdbcTemplate.queryForMap("SELECT host(ip_address) AS ip, attempted_at, pair_reset_at FROM login_attempts");
+        assertThat(row.get("ip")).isEqualTo("2001:db8::1");
+        assertThat(row.get("attempted_at")).isNotNull();
+        assertThat(row.get("pair_reset_at")).isNull();
+    }
+
+    @Test
+    void acceptsAPairResetAtOrAfterTheAttempt() {
+        Instant attemptedAt = clock.instant();
+
+        insertAttempt("same@example.com", attemptedAt, attemptedAt);
+        insertAttempt("later@example.com", attemptedAt, attemptedAt.plusSeconds(1));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM login_attempts", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void rejectsAPairResetBeforeTheAttempt() {
+        Instant attemptedAt = clock.instant();
+
+        assertRejected(() -> insertAttempt("before@example.com", attemptedAt, attemptedAt.minusSeconds(1)),
+                CHECK_VIOLATION);
+    }
+
+    @Test
+    void rejectsAMissingEmailOrIp() {
+        assertRejected(() -> jdbcTemplate.update("INSERT INTO login_attempts (ip_address) VALUES ('198.51.100.1'::inet)"),
+                NOT_NULL_VIOLATION);
+        assertRejected(() -> jdbcTemplate.update("INSERT INTO login_attempts (email) VALUES ('x@example.com')"),
+                NOT_NULL_VIOLATION);
+    }
+
+    @Test
+    void rejectsAnInvalidIpAddress() {
+        assertRejected(() -> jdbcTemplate.update(
+                "INSERT INTO login_attempts (email, ip_address) VALUES ('x@example.com', 'not-an-ip'::inet)"),
+                INVALID_TEXT_REPRESENTATION);
+    }
+
+    @Test
+    void loginAttemptsHasTheThreeIndexesOfTheDataModel() {
+        List<String> indexes = jdbcTemplate.queryForList(
+                "SELECT indexdef FROM pg_indexes WHERE tablename = 'login_attempts' AND indexname <> 'pk_login_attempts'",
+                String.class);
+
+        assertThat(indexes).hasSize(3).anySatisfy(def -> assertThat(def).endsWith("(email, ip_address, attempted_at)"))
+                .anySatisfy(def -> assertThat(def).endsWith("(ip_address, attempted_at)"))
+                .anySatisfy(def -> assertThat(def).endsWith("(attempted_at)"));
+    }
+
     // --- helpers ---
+
+    private void insertAttempt(String email, Instant attemptedAt, Instant pairResetAt) {
+        jdbcTemplate.update(
+                "INSERT INTO login_attempts (email, ip_address, attempted_at, pair_reset_at) VALUES (?, ?::inet, ?, ?)",
+                email, "198.51.100.1", utc(attemptedAt), utc(pairResetAt));
+    }
 
     private void insertUser(String email, String role, String status) {
         jdbcTemplate.update("INSERT INTO users (email, password_hash, role, status) VALUES (?, ?, ?, ?)",

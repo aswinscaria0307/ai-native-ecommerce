@@ -25,8 +25,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
- * Login (plan.md → Request Flows → Login, steps 2 and 4–7). The rate-limit check (step 3) and
- * the pair reset are added in US3.
+ * Login (plan.md → Request Flows → Login, steps 2–7).
+ *
+ * <p>Rate limiting (step 3; research.md R7): {@link LoginRateLimiter} checks both limits before
+ * the user lookup, so registered and unregistered emails are treated identically and a limited
+ * request never reaches the password check. Every counted failure (unknown email, wrong
+ * password, disabled account, over-length password) is recorded in its own transaction; a
+ * success resets the email + IP pair in the session transaction.
  *
  * <p>Every attempt runs exactly one BCrypt comparison, whatever the outcome (research.md R6):
  * against the stored hash, or against a dummy hash computed at startup when the email is unknown
@@ -37,9 +42,10 @@ import org.springframework.transaction.support.TransactionOperations;
  * <p>Transaction scope (plan.md → Request Flows → Login, steps 5 and 7; Phase 3 review,
  * 2026-12-06): the user lookup and the BCrypt check run outside any transaction, so no database
  * connection is held during the ~250 ms BCrypt work. Only the writes on success run in one short
- * transaction: the session insert now, joined by the rate-limit pair reset in US3.
+ * transaction: the session insert and the rate-limit pair reset.
  *
- * <p>Each outcome is logged at INFO with the outcome, the user id (success only), the client IP
+ * <p>Each outcome ({@code SUCCESS}, {@code FAILURE}, {@code RATE_LIMITED}) is logged at INFO with
+ * the outcome, the user id (success only), the client IP
  * and the request id (research.md R14). The password, the raw token, the token hash and the
  * email supplied on a failure are never logged.
  */
@@ -65,11 +71,13 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     private final AuthProperties authProperties;
     private final Clock clock;
     private final TransactionOperations transactions;
+    private final LoginRateLimiter rateLimiter;
     private final String dummyHash;
 
     public AuthenticationServiceImpl(UserRepository userRepository, AuthSessionRepository authSessionRepository,
             PasswordEncoder passwordEncoder, EmailNormalizer emailNormalizer, SessionTokenService sessionTokenService,
-            AuthProperties authProperties, Clock clock, TransactionOperations transactions) {
+            AuthProperties authProperties, Clock clock, TransactionOperations transactions,
+            LoginRateLimiter rateLimiter) {
         this.userRepository = userRepository;
         this.authSessionRepository = authSessionRepository;
         this.passwordEncoder = passwordEncoder;
@@ -78,6 +86,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         this.authProperties = authProperties;
         this.clock = clock;
         this.transactions = transactions;
+        this.rateLimiter = rateLimiter;
         // Same encoder, so the same cost factor as real hashes. The random input means no
         // password can ever match it.
         this.dummyHash = passwordEncoder.encode(randomSecret());
@@ -86,6 +95,12 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     @Override
     public LoginResult login(String email, String password, String clientIp) {
         String normalizedEmail = emailNormalizer.normalize(email);
+        try {
+            rateLimiter.checkAllowed(normalizedEmail, clientIp);
+        } catch (TooManyAttemptsException e) {
+            log.info("Login outcome=RATE_LIMITED clientIp={} requestId={}", clientIp, requestId());
+            throw e;
+        }
         Optional<User> user = userRepository.findByEmail(normalizedEmail);
         boolean overLength = password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES;
 
@@ -99,15 +114,16 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         }
 
         if (!passwordMatches || user.get().getStatus() != AccountStatus.ACTIVE) {
+            rateLimiter.recordFailure(normalizedEmail, clientIp);
             log.info("Login outcome=FAILURE clientIp={} requestId={}", clientIp, requestId());
             throw new InvalidCredentialsException();
         }
-        LoginResult result = createSession(user.get());
+        LoginResult result = createSession(user.get(), normalizedEmail, clientIp);
         log.info("Login outcome=SUCCESS userId={} clientIp={} requestId={}", user.get().getId(), clientIp, requestId());
         return result;
     }
 
-    private LoginResult createSession(User user) {
+    private LoginResult createSession(User user, String normalizedEmail, String clientIp) {
         // Microsecond precision, as stored by PostgreSQL TIMESTAMPTZ, so the returned expiry
         // equals the stored one.
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -115,7 +131,10 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         String token = sessionTokenService.generateToken();
         AuthSession session = new AuthSession(UUID.randomUUID(), user, sessionTokenService.hash(token), now, expiresAt);
         // The only transaction in a login: writes only, no BCrypt (step 7).
-        transactions.executeWithoutResult(status -> authSessionRepository.save(session));
+        transactions.executeWithoutResult(status -> {
+            authSessionRepository.save(session);
+            rateLimiter.resetPair(normalizedEmail, clientIp);
+        });
         return new LoginResult(token, expiresAt, user.getRole());
     }
 

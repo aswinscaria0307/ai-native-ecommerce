@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -17,7 +20,9 @@ import com.ainative.ecommerce.auth.api.AuthenticationService.LoginResult;
 import com.ainative.ecommerce.auth.application.AuthenticationServiceImpl;
 import com.ainative.ecommerce.auth.application.EmailNormalizer;
 import com.ainative.ecommerce.auth.application.InvalidCredentialsException;
+import com.ainative.ecommerce.auth.application.LoginRateLimiter;
 import com.ainative.ecommerce.auth.application.SessionTokenService;
+import com.ainative.ecommerce.auth.application.TooManyAttemptsException;
 import com.ainative.ecommerce.auth.domain.AccountStatus;
 import com.ainative.ecommerce.auth.domain.AuthSession;
 import com.ainative.ecommerce.auth.domain.User;
@@ -33,24 +38,32 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
- * Login in {@code AuthenticationServiceImpl} (plan.md → Request Flows → Login, steps 2 and 4–7;
- * research.md R4, R6; tasks.md T024).
+ * Login in {@code AuthenticationServiceImpl} (plan.md → Request Flows → Login, steps 2–7;
+ * research.md R4, R6, R7; tasks.md T024, T049).
  *
  * <p>Every failure path must run exactly one {@code PasswordEncoder.matches} call, so all
  * failures cost the same BCrypt work and take similar time (NFR-003).
  *
  * <p>The password is verified outside any transaction; only the session insert runs in one
  * short transaction (plan.md → Request Flows → Login, steps 5 and 7; Phase 3 review, 2026-12-06).
+ *
+ * <p>Rate limiting (US3): the limits are checked before the user lookup; every counted failure
+ * is recorded; a success resets the email + IP pair in the session transaction.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class AuthenticationServiceLoginTest {
 
     private static final Instant NOW = Instant.parse("2026-12-06T10:00:00Z");
@@ -62,6 +75,7 @@ class AuthenticationServiceLoginTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final AuthSessionRepository sessionRepository = mock(AuthSessionRepository.class);
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+    private final LoginRateLimiter rateLimiter = mock(LoginRateLimiter.class);
     private final SessionTokenService tokenService = new SessionTokenService();
     private final AuthProperties properties = new AuthProperties(
             new AuthProperties.Session(Duration.ofHours(8)),
@@ -78,7 +92,8 @@ class AuthenticationServiceLoginTest {
         when(passwordEncoder.encode(anyString())).thenReturn(DUMMY_HASH);
         when(sessionRepository.save(any(AuthSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
         service = new AuthenticationServiceImpl(userRepository, sessionRepository, passwordEncoder,
-                new EmailNormalizer(), tokenService, properties, Clock.fixed(NOW, ZoneOffset.UTC), transactions);
+                new EmailNormalizer(), tokenService, properties, Clock.fixed(NOW, ZoneOffset.UTC), transactions,
+                rateLimiter);
     }
 
     // --- success ---
@@ -168,14 +183,24 @@ class AuthenticationServiceLoginTest {
             transactions.record("save");
             return invocation.getArgument(0);
         });
+        doAnswer(invocation -> {
+            transactions.record("checkAllowed");
+            return null;
+        }).when(rateLimiter).checkAllowed("jane@shop.com", IP);
+        doAnswer(invocation -> {
+            transactions.record("resetPair");
+            return null;
+        }).when(rateLimiter).resetPair("jane@shop.com", IP);
 
         service.login("jane@shop.com", PASSWORD, IP);
 
         assertThat(transactions.events).containsExactly(
+                "checkAllowed (no transaction)",
                 "findByEmail (no transaction)",
                 "matches (no transaction)",
                 "begin",
                 "save (in transaction)",
+                "resetPair (in transaction)",
                 "end");
         assertThat(transactions.started).isEqualTo(1);
     }
@@ -250,6 +275,68 @@ class AuthenticationServiceLoginTest {
         verifyExactlyOneMatch();
     }
 
+    // --- rate limiting (US3) ---
+
+    @Test
+    void theLimitsAreCheckedWithTheNormalizedEmailBeforeTheUserLookup() {
+        user(42L, "jane@shop.com", Role.CUSTOMER, AccountStatus.ACTIVE);
+        when(passwordEncoder.matches(PASSWORD, USER_HASH)).thenReturn(true);
+
+        service.login("  Jane@Shop.COM ", PASSWORD, IP);
+
+        InOrder order = inOrder(rateLimiter, userRepository, passwordEncoder);
+        order.verify(rateLimiter).checkAllowed("jane@shop.com", IP);
+        order.verify(userRepository).findByEmail("jane@shop.com");
+        order.verify(passwordEncoder).matches(PASSWORD, USER_HASH);
+    }
+
+    @Test
+    void aRateLimitedAttemptChecksNothingAndRecordsNothing(CapturedOutput output) {
+        doThrow(new TooManyAttemptsException()).when(rateLimiter).checkAllowed("jane@shop.com", IP);
+
+        assertThatThrownBy(() -> service.login("Jane@shop.com", PASSWORD, IP))
+                .isInstanceOf(TooManyAttemptsException.class);
+
+        verify(userRepository, never()).findByEmail(anyString());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(rateLimiter, never()).recordFailure(anyString(), anyString());
+        verify(rateLimiter, never()).resetPair(anyString(), anyString());
+        verify(sessionRepository, never()).save(any());
+        assertThat(transactions.started).isZero();
+        assertThat(output).contains("outcome=RATE_LIMITED").contains("clientIp=" + IP)
+                .doesNotContain("jane@shop.com").doesNotContain("Jane@shop.com").doesNotContain(PASSWORD);
+    }
+
+    @Test
+    void aSuccessResetsThePairAndRecordsNoFailure() {
+        user(42L, "jane@shop.com", Role.CUSTOMER, AccountStatus.ACTIVE);
+        when(passwordEncoder.matches(PASSWORD, USER_HASH)).thenReturn(true);
+
+        service.login(" JANE@shop.com", PASSWORD, IP);
+
+        verify(rateLimiter, times(1)).resetPair("jane@shop.com", IP);
+        verify(rateLimiter, never()).recordFailure(anyString(), anyString());
+    }
+
+    @Test
+    void anUnknownEmailIsRecordedLikeARegisteredOne() {
+        when(userRepository.findByEmail("ghost@shop.com")).thenReturn(Optional.empty());
+
+        assertGenericFailure(() -> service.login(" Ghost@Shop.com ", PASSWORD, IP));
+
+        verify(rateLimiter, times(1)).recordFailure("ghost@shop.com", IP);
+    }
+
+    @Test
+    void aDisabledAccountWithTheCorrectPasswordIsRecordedAsAFailure() {
+        user(42L, "jane@shop.com", Role.CUSTOMER, AccountStatus.DISABLED);
+        when(passwordEncoder.matches(PASSWORD, USER_HASH)).thenReturn(true);
+
+        assertGenericFailure(() -> service.login("jane@shop.com", PASSWORD, IP));
+
+        verify(rateLimiter, times(1)).recordFailure("jane@shop.com", IP);
+    }
+
     // --- helpers ---
 
     private User user(long id, String email, Role role, AccountStatus status) {
@@ -268,7 +355,11 @@ class AuthenticationServiceLoginTest {
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage("Invalid email or password.");
         verify(sessionRepository, never()).save(any());
-        assertThat(transactions.started).as("a failed login opens no transaction").isZero();
+        // The failure record has its own REQUIRES_NEW transaction inside LoginRateLimiter; the
+        // service itself opens no transaction on a failure.
+        assertThat(transactions.started).as("a failed login opens no session transaction").isZero();
+        verify(rateLimiter, times(1)).recordFailure(anyString(), eq(IP));
+        verify(rateLimiter, never()).resetPair(anyString(), anyString());
     }
 
     private void verifyExactlyOneMatch() {
