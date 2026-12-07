@@ -1,4 +1,4 @@
-package com.ainative.ecommerce.auth.application;
+package com.ainative.ecommerce.common.web;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -13,8 +13,9 @@ import java.util.regex.Pattern;
  * IPv6 literal. Anything else, such as a host name, a port suffix, brackets or an IPv6 zone id,
  * is rejected.
  *
- * <p>Used by {@code ClientIpResolver} for {@code X-Forwarded-For} entries and trusted-proxy
- * ranges, and by {@link LoginRateLimiter} to map the resolved client IP to {@code INET}.
+ * <p>Used by {@link TrustedProxyClientIpResolver} for {@code X-Forwarded-For} entries and
+ * trusted-proxy ranges, and by the auth module's {@code LoginRateLimiter} to map the resolved
+ * client IP to {@code INET}.
  */
 public final class IpLiterals {
 

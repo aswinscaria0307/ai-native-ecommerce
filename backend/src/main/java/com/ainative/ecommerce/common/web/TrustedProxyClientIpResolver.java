@@ -1,15 +1,11 @@
-package com.ainative.ecommerce.auth.security;
+package com.ainative.ecommerce.common.web;
 
-import com.ainative.ecommerce.auth.api.ClientIpResolver;
-import com.ainative.ecommerce.auth.application.AuthProperties;
-import com.ainative.ecommerce.auth.application.IpLiterals;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.stereotype.Component;
 
 /**
  * The {@link ClientIpResolver}: works out the client IP for login rate limiting (research.md R8;
@@ -24,19 +20,22 @@ import org.springframework.stereotype.Component;
  *       literal gives the connection address.</li>
  * </ol>
  *
- * <p>{@code auth.trusted-proxies} is a list of IPv4 and IPv6 CIDR ranges (a bare address means
- * that one address). It is empty by default, so forwarded headers are never trusted unless
- * configured. An invalid entry stops startup.
+ * <p>The trusted proxies are a list of IPv4 and IPv6 CIDR ranges (a bare address means that one
+ * address); blank entries are ignored. An empty list means forwarded headers are never trusted.
+ * An invalid entry throws {@link IllegalArgumentException}, which stops startup.
+ *
+ * <p>Shared code: it reads no module configuration (architecture §9). The auth module creates
+ * the bean from {@code auth.trusted-proxies}, which is empty by default (plan.md Approval
+ * Record #16).
  */
-@Component
 public class TrustedProxyClientIpResolver implements ClientIpResolver {
 
     static final String FORWARDED_FOR = "X-Forwarded-For";
 
     private final List<CidrRange> trustedProxies;
 
-    public TrustedProxyClientIpResolver(AuthProperties authProperties) {
-        this.trustedProxies = authProperties.trustedProxies().stream()
+    public TrustedProxyClientIpResolver(List<String> trustedProxies) {
+        this.trustedProxies = trustedProxies.stream()
                 .map(String::strip)
                 .filter(entry -> !entry.isEmpty())
                 .map(CidrRange::parse)
@@ -137,7 +136,7 @@ public class TrustedProxyClientIpResolver implements ClientIpResolver {
 
         private static IllegalArgumentException invalid(String entry) {
             return new IllegalArgumentException(
-                    "Invalid auth.trusted-proxies entry '" + entry + "': expected an IP address or CIDR range");
+                    "Invalid trusted proxy entry '" + entry + "': expected an IP address or CIDR range");
         }
     }
 }

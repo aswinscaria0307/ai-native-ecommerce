@@ -245,7 +245,7 @@ because it extends `AuthenticationServiceImpl.login`.
 
 ### Tests for User Story 3 ⚠️ (write first; must fail)
 
-- [X] T040 [P] [US3] Write the unit test `ClientIpResolverTest` (research.md R8; quickstart A13c) in `backend/src/test/java/com/ainative/ecommerce/auth/unit/ClientIpResolverTest.java`. It tests the `TrustedProxyClientIpResolver` implementation (T046). Cover:
+- [X] T040 [P] [US3] Write the unit test `ClientIpResolverTest` (research.md R8; quickstart A13c) in `backend/src/test/java/com/ainative/ecommerce/common/web/ClientIpResolverTest.java`. It tests the `TrustedProxyClientIpResolver` implementation (T046). Cover:
   - an untrusted remote address → `X-Forwarded-For` is ignored;
   - a trusted remote address → the header is read right to left, skipping trusted entries;
   - a forged left-most entry is ignored;
@@ -275,7 +275,7 @@ because it extends `AuthenticationServiceImpl.login`.
   - `countIpFailures(ip, windowStart)`;
   - `markPairReset(email, ip, now)`;
   - `deleteOlderThan(cutoff)`.
-- [X] T046 [P] [US3] Create the public interface `ClientIpResolver` (`resolve(HttpServletRequest) → String`) in `backend/src/main/java/com/ainative/ecommerce/auth/api/ClientIpResolver.java`. Implement it as `TrustedProxyClientIpResolver` (research.md R8) in `backend/src/main/java/com/ainative/ecommerce/auth/security/TrustedProxyClientIpResolver.java`. The implementation parses `auth.trusted-proxies` as IPv4 and IPv6 CIDR ranges, using the JDK only. The interface sits in `auth.api` so the controller doesn't depend on `auth.security`, which would make a package cycle (plan.md Approval Record #15, changed during Phase 5 implementation, 2026-12-07).
+- [X] T046 [P] [US3] Create the interface `ClientIpResolver` (`resolve(HttpServletRequest) → String`) in `backend/src/main/java/com/ainative/ecommerce/common/web/ClientIpResolver.java`. Implement it as `TrustedProxyClientIpResolver` (research.md R8) in `backend/src/main/java/com/ainative/ecommerce/common/web/TrustedProxyClientIpResolver.java`, with `IpLiterals` (IP literal parsing without DNS) next to it. The implementation parses its trusted-proxy list as IPv4 and IPv6 CIDR ranges, using the JDK only. It takes that list as a constructor argument, because `common` never depends on `auth`. Register the bean in `.../auth/security/SecurityConfig.java` from `auth.trusted-proxies` (plan.md Approval Record #16, Phase 5 review, 2026-12-07; it supersedes #15, which had put the interface in `auth.api` and the implementation in `auth.security`).
 - [X] T047 [US3] Implement `LoginRateLimiter` (research.md R7) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginRateLimiter.java`:
   - `checkAllowed(email, ip)` throws `TooManyAttemptsException`;
   - `recordFailure(email, ip)` runs with `@Transactional(propagation = REQUIRES_NEW)`;
@@ -289,7 +289,7 @@ because it extends `AuthenticationServiceImpl.login`.
   - Call `resetPair` in the same transaction as session creation.
   - Log the `RATE_LIMITED` outcome (R14).
 
-  Update `.../auth/api/AuthController.java` to use the `ClientIpResolver` interface from `auth.api` instead of `getRemoteAddr()` (depends on T046, T047, T048).
+  Update `.../auth/api/AuthController.java` to use the `ClientIpResolver` interface from `common.web` instead of `getRemoteAddr()` (depends on T046, T047, T048).
 - [X] T050 [US3] Implement `LoginAttemptRetentionTask` (`@Scheduled(fixedDelayString = "${auth.rate-limit.cleanup-interval}")`, deleting rows older than `auth.rate-limit.retention`) in `backend/src/main/java/com/ainative/ecommerce/auth/application/LoginAttemptRetentionTask.java`. Enable scheduling in `.../auth/application/AuthSchedulingConfig.java` (`@EnableScheduling`). Add a code comment that references plan.md → *Open Issues* #3 (depends on T045).
 
 **Checkpoint**: US1–US3 work, and T040–T043 pass.

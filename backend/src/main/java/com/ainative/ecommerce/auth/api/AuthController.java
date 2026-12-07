@@ -1,6 +1,7 @@
 package com.ainative.ecommerce.auth.api;
 
 import com.ainative.ecommerce.auth.api.AuthenticationService.LoginResult;
+import com.ainative.ecommerce.common.web.ClientIpResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;

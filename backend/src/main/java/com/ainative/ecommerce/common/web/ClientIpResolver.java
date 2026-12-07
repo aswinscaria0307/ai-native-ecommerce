@@ -1,12 +1,13 @@
-package com.ainative.ecommerce.auth.api;
+package com.ainative.ecommerce.common.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Works out the client IP of a request for login rate limiting (research.md R8; FR-006).
  *
- * <p>An interface in the public {@code auth.api} package, so {@code AuthController} doesn't
- * depend on {@code auth.security}, where the implementation lives (plan.md Approval Record #15).
+ * <p>Shared by every module, because client IP resolution is application-wide (plan.md Approval
+ * Record #16). The implementation is {@link TrustedProxyClientIpResolver}; the auth module
+ * registers the bean from {@code auth.trusted-proxies}.
  */
 public interface ClientIpResolver {
 

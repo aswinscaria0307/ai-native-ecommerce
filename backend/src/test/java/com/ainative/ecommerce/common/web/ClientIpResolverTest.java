@@ -1,12 +1,8 @@
-package com.ainative.ecommerce.auth.unit;
+package com.ainative.ecommerce.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ainative.ecommerce.auth.application.AuthProperties;
-import com.ainative.ecommerce.auth.api.ClientIpResolver;
-import com.ainative.ecommerce.auth.security.TrustedProxyClientIpResolver;
-import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,7 +21,7 @@ class ClientIpResolverTest {
 
     private static final List<String> TRUSTED = List.of("10.0.0.0/8", "192.0.2.1", "2001:db8:ffff::/48");
 
-    private final ClientIpResolver resolver = new TrustedProxyClientIpResolver(properties(TRUSTED));
+    private final ClientIpResolver resolver = new TrustedProxyClientIpResolver(TRUSTED);
 
     // --- untrusted connection ---
 
@@ -115,8 +111,8 @@ class ClientIpResolverTest {
 
     @Test
     void anIpv6RangeDoesNotMatchIpv4AddressesOrTheOtherWayRound() {
-        ClientIpResolver ipv4Only = new TrustedProxyClientIpResolver(properties(List.of("0.0.0.0/0")));
-        ClientIpResolver ipv6Only = new TrustedProxyClientIpResolver(properties(List.of("::/0")));
+        ClientIpResolver ipv4Only = new TrustedProxyClientIpResolver(List.of("0.0.0.0/0"));
+        ClientIpResolver ipv6Only = new TrustedProxyClientIpResolver(List.of("::/0"));
 
         assertThat(ipv4Only.resolve(request("2001:db8::1", "203.0.113.9"))).isEqualTo("2001:db8:0:0:0:0:0:1");
         assertThat(ipv6Only.resolve(request("10.0.0.5", "203.0.113.9"))).isEqualTo("10.0.0.5");
@@ -124,7 +120,7 @@ class ClientIpResolverTest {
 
     @Test
     void rangeBoundariesAreExact() {
-        ClientIpResolver narrow = new TrustedProxyClientIpResolver(properties(List.of("10.0.0.0/30")));
+        ClientIpResolver narrow = new TrustedProxyClientIpResolver(List.of("10.0.0.0/30"));
 
         assertThat(narrow.resolve(request("10.0.0.3", "203.0.113.9"))).isEqualTo("203.0.113.9");
         assertThat(narrow.resolve(request("10.0.0.4", "203.0.113.9"))).isEqualTo("10.0.0.4");
@@ -132,19 +128,22 @@ class ClientIpResolverTest {
 
     // --- configuration ---
 
+    /**
+     * With no trusted proxies, {@code X-Forwarded-For} is never read. The application default
+     * ({@code auth.trusted-proxies} empty) is checked end to end in {@code TrustedProxyDefaultsIT}.
+     */
     @Test
-    void theTrustedProxyListIsEmptyByDefault() {
-        AuthProperties defaults = properties(null);
-        ClientIpResolver defaultResolver = new TrustedProxyClientIpResolver(defaults);
+    void withNoTrustedProxiesForwardedForIsIgnored() {
+        ClientIpResolver noProxies = new TrustedProxyClientIpResolver(List.of());
 
-        assertThat(defaults.trustedProxies()).isEmpty();
-        assertThat(defaultResolver.resolve(request("10.0.0.5", "203.0.113.9"))).isEqualTo("10.0.0.5");
-        assertThat(defaultResolver.resolve(request("127.0.0.1", "203.0.113.9"))).isEqualTo("127.0.0.1");
+        assertThat(noProxies.resolve(request("10.0.0.5", "203.0.113.9"))).isEqualTo("10.0.0.5");
+        assertThat(noProxies.resolve(request("127.0.0.1", "203.0.113.9, 10.0.0.7"))).isEqualTo("127.0.0.1");
+        assertThat(noProxies.resolve(request("2001:db8::5", "203.0.113.9"))).isEqualTo("2001:db8:0:0:0:0:0:5");
     }
 
     @Test
     void blankEntriesInTheConfiguredListAreIgnored() {
-        ClientIpResolver withBlank = new TrustedProxyClientIpResolver(properties(List.of("", " ")));
+        ClientIpResolver withBlank = new TrustedProxyClientIpResolver(List.of("", " "));
 
         assertThat(withBlank.resolve(request("10.0.0.5", "203.0.113.9"))).isEqualTo("10.0.0.5");
     }
@@ -152,9 +151,9 @@ class ClientIpResolverTest {
     @ParameterizedTest
     @ValueSource(strings = {"10.0.0.0/33", "2001:db8::/129", "10.0.0.0/-1", "proxy.internal", "10.0.0.0/x"})
     void anInvalidTrustedProxyEntryStopsStartup(String entry) {
-        assertThatThrownBy(() -> new TrustedProxyClientIpResolver(properties(List.of(entry))))
+        assertThatThrownBy(() -> new TrustedProxyClientIpResolver(List.of(entry)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("auth.trusted-proxies");
+                .hasMessageContaining("trusted proxy");
     }
 
     // --- helpers ---
@@ -166,13 +165,5 @@ class ClientIpResolverTest {
             request.addHeader("X-Forwarded-For", forwardedFor);
         }
         return request;
-    }
-
-    private static AuthProperties properties(List<String> trustedProxies) {
-        return new AuthProperties(
-                new AuthProperties.Session(Duration.ofHours(8)),
-                new AuthProperties.Password(12),
-                new AuthProperties.RateLimit(5, 5, Duration.ofMinutes(15), Duration.ofHours(24), Duration.ofHours(1)),
-                trustedProxies);
     }
 }

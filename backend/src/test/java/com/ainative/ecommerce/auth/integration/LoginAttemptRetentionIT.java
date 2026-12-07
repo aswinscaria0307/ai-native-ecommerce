@@ -13,6 +13,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 
 /**
  * Failed-attempt records are deleted after 24 hours (NFR-003; research.md R7; quickstart.md
@@ -24,6 +27,9 @@ class LoginAttemptRetentionIT extends PostgresIntegrationTest {
 
     @Autowired
     private LoginAttemptRetentionTask retentionTask;
+
+    @Autowired
+    private List<ScheduledTaskHolder> scheduledTaskHolders;
 
     @Test
     void a13dRowsOlderThan24HoursAreDeletedAndNewerRowsRemain() {
@@ -70,6 +76,28 @@ class LoginAttemptRetentionIT extends PostgresIntegrationTest {
                 .isNotNull()
                 .satisfies(scheduled ->
                         assertThat(scheduled.fixedDelayString()).isEqualTo("${auth.rate-limit.cleanup-interval}"));
+    }
+
+    /**
+     * Scheduling is enabled ({@code AuthSchedulingConfig}): the running application has
+     * registered the task with the scheduler, with a fixed delay of
+     * {@code auth.rate-limit.cleanup-interval} (1 hour by default).
+     */
+    @Test
+    void schedulingIsEnabledAndTheTaskIsRegisteredHourly() {
+        List<FixedDelayTask> retentionTasks = scheduledTaskHolders.stream()
+                .flatMap(holder -> holder.getScheduledTasks().stream())
+                .map(ScheduledTask::getTask)
+                .filter(FixedDelayTask.class::isInstance)
+                .map(FixedDelayTask.class::cast)
+                // The runnable's description is the qualified method name, also when it is
+                // wrapped or the bean is a transactional proxy.
+                .filter(task -> task.getRunnable().toString().contains(LoginAttemptRetentionTask.class.getSimpleName())
+                        && task.getRunnable().toString().endsWith(".deleteExpiredAttempts"))
+                .toList();
+
+        assertThat(retentionTasks).singleElement()
+                .satisfies(task -> assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1)));
     }
 
     // --- helpers ---

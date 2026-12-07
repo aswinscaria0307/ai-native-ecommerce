@@ -280,8 +280,10 @@ defenses such as MFA are out of scope.
 
 ## R8. Client IP resolution and trusted proxies ✅ Approved
 
-**Decision**: a single `ClientIpResolver` component in the auth module works out the
-client IP for rate limiting.
+**Decision**: a single `ClientIpResolver` component works out the client IP for rate
+limiting. It lives in the shared `common.web` package, because client IP resolution is
+application-wide; the auth module configures it from `auth.trusted-proxies` (plan.md
+Approval Record #16, Phase 5 review, 2026-12-07).
 
 1. Start with the connection address (`HttpServletRequest.getRemoteAddr()`).
 2. If that address is **not** in the configured trusted-proxy list

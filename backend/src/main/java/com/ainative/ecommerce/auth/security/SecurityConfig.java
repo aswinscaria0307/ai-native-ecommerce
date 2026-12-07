@@ -2,6 +2,8 @@ package com.ainative.ecommerce.auth.security;
 
 import com.ainative.ecommerce.auth.application.AuthProperties;
 import com.ainative.ecommerce.auth.api.AuthenticationService;
+import com.ainative.ecommerce.common.web.ClientIpResolver;
+import com.ainative.ecommerce.common.web.TrustedProxyClientIpResolver;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,5 +58,14 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder(AuthProperties authProperties) {
         return new BCryptPasswordEncoder(authProperties.password().bcryptStrength());
+    }
+
+    /**
+     * Client IP resolution for login rate limiting, trusting {@code X-Forwarded-For} only from
+     * {@code auth.trusted-proxies} (empty by default; research.md R8; plan.md Approval Record #16).
+     */
+    @Bean
+    public ClientIpResolver clientIpResolver(AuthProperties authProperties) {
+        return new TrustedProxyClientIpResolver(authProperties.trustedProxies());
     }
 }
