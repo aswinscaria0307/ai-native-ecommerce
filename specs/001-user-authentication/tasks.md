@@ -307,32 +307,34 @@ mocked. The Playwright journey (T058) needs US1 and US2 running.
 
 ### Tests for User Story 4 ⚠️ (write first; must fail)
 
-- [ ] T051 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). This is the first task that adds frontend tests, so it also removes the temporary `--passWithNoTests` flag from the `test` script in `frontend/package.json`; `npm test` must then fail when no tests are found (Phase 1 review, 2026-12-06; see T004). Cover:
+- [X] T051 [P] [US4] Write a unit test for the CSRF guard in `frontend/tests/security/csrf.test.ts` (quickstart A22, A23). This is the first task that adds frontend tests, so it also removes the temporary `--passWithNoTests` flag from the `test` script in `frontend/package.json`; `npm test` must then fail when no tests are found (Phase 1 review, 2026-12-06; see T004). Cover:
   - a matching `Origin` → allowed;
   - a foreign `Origin`, or a foreign `Referer` with no `Origin`, or neither header → `403` Problem Details;
   - a non-JSON `Content-Type` → `415` Problem Details (`application/problem+json`).
-- [ ] T052 [P] [US4] Write unit tests for the Route Handlers in `frontend/tests/api/auth-login-route.test.ts` and `frontend/tests/api/auth-logout-route.test.ts`, with the backend client mocked. Cover:
+- [X] T052 [P] [US4] Write unit tests for the Route Handlers in `frontend/tests/api/auth-login-route.test.ts` and `frontend/tests/api/auth-logout-route.test.ts`, with the backend client mocked. Cover:
   - A21: the login route sets `Set-Cookie: __Host-session=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=` derived from `expiresAt`;
   - the response body never contains the token;
   - backend `401` and `429` responses are passed through as generic messages;
   - the CSRF guard runs before the backend is called;
   - logout clears the cookie (`Max-Age=0`) even when the backend returns `401`.
-- [ ] T053 [P] [US4] Write component tests in `frontend/tests/components/LoginForm.test.tsx`. Cover the validation messages, the generic failure message for `401`, the "too many attempts" message for `429`, and that the form posts JSON to `/api/auth/login`.
+- [X] T053 [P] [US4] Write component tests in `frontend/tests/components/LoginForm.test.tsx`. Cover the validation messages, the generic failure message for `401`, the "too many attempts" message for `429`, and that the form posts JSON to `/api/auth/login`.
 
 ### Implementation for User Story 4
 
-- [ ] T054 [P] [US4] Implement the CSRF guard (research.md R3) in `frontend/src/lib/security/csrf.ts`. It compares `Origin` (falling back to the origin of `Referer`) exactly against `APP_ORIGIN`, returns `403` Problem Details otherwise, and requires `Content-Type: application/json` (`415` Problem Details otherwise).
-- [ ] T055 [P] [US4] Implement the session cookie helpers in `frontend/src/lib/security/sessionCookie.ts`. They set and clear `__Host-session` with the attribute table in research.md R3, with `Max-Age` = seconds until `LoginResponse.expiresAt` (data-model.md).
-- [ ] T056 [P] [US4] Implement the server-only backend client in `frontend/src/lib/api/backendClient.ts`. It provides `login(email, password)` and `logout(token)` against `BACKEND_API_URL`.
+- [X] T054 [P] [US4] Implement the CSRF guard (research.md R3) in `frontend/src/lib/security/csrf.ts`. It compares `Origin` (falling back to the origin of `Referer`) exactly against `APP_ORIGIN`, returns `403` Problem Details otherwise, and requires `Content-Type: application/json` (`415` Problem Details otherwise).
+- [X] T055 [P] [US4] Implement the session cookie helpers in `frontend/src/lib/security/sessionCookie.ts`. They set and clear `__Host-session` with the attribute table in research.md R3, with `Max-Age` = seconds until `LoginResponse.expiresAt` (data-model.md).
+- [X] T056 [P] [US4] Implement the server-only backend client in `frontend/src/lib/api/backendClient.ts`. It provides `login(email, password)` and `logout(token)` against `BACKEND_API_URL`.
   - Forward the incoming request's `X-Forwarded-For` chain unchanged, so the backend's right-to-left trusted-proxy walk (research.md R8) finds the browser IP. This is an approved deviation; see plan.md → *Deviation: X-Forwarded-For handling*.
-  - Never import it from client components.
-- [ ] T057 [US4] Implement the Route Handlers `frontend/src/app/api/auth/login/route.ts` and `frontend/src/app/api/auth/logout/route.ts`, following plan.md → *Request Flows → Frontend Route Handlers* (depends on T054, T055, T056).
+  - Never import it from client components. It imports `server-only`, so the Next.js build fails if a client component imports it, and ESLint also forbids it in `src/components/**` (`frontend/eslint.config.mjs`) (Phase 6 review, 2026-12-08; plan.md → Approval Record #17).
+  - Supplementary unit tests (Phase 6 implementation, 2026-12-08): `frontend/tests/api/backendClient.test.ts` (X-Forwarded-For forwarded unchanged, status mapping) and `frontend/tests/security/sessionCookie.test.ts` (T055 attributes, `Max-Age` rounding, token check). Route Handlers and the CSRF guard return Problem Details through `frontend/src/lib/api/problemDetails.ts`.
+- [X] T057 [US4] Implement the Route Handlers `frontend/src/app/api/auth/login/route.ts` and `frontend/src/app/api/auth/logout/route.ts`, following plan.md → *Request Flows → Frontend Route Handlers* (depends on T054, T055, T056).
   - Run the CSRF guard first.
   - Login returns only `role` and `expiresAt` to the browser.
   - Logout always clears the cookie.
-- [ ] T058 [P] [US4] Write the end-to-end test `frontend/e2e/auth.spec.ts` (critical journey). Log in through `/login` → the "session cookie present" state is visible → log out → the cookie is gone, and the captured old token gets `401` from backend logout. Seed accounts with a backend test-profile fixture or direct SQL, as quickstart.md → *Test accounts* describes.
-- [ ] T059 [P] [US4] Implement the reusable components `frontend/src/components/auth/LoginForm.tsx` (client component; posts JSON to `/api/auth/login`; shows generic messages) and `frontend/src/components/auth/LogoutButton.tsx` (posts to `/api/auth/logout`). Style them with Tailwind.
-- [ ] T060 [US4] Create the pages `frontend/src/app/login/page.tsx` (renders `LoginForm` and redirects to `/` on success) and `frontend/src/app/page.tsx` (a server component that shows a "session cookie present" state when the `__Host-session` cookie exists, plus `LogoutButton`. It doesn't check the session with the backend, so the label must not claim the session is valid) (depends on T059).
+- [X] T058 [P] [US4] Write the end-to-end test `frontend/e2e/auth.spec.ts` (critical journey). Log in through `/login` → the "session cookie present" state is visible → log out → the cookie is gone, and the captured old token gets `401` from backend logout. Seed accounts with a backend test-profile fixture or direct SQL, as quickstart.md → *Test accounts* describes.
+  - Implemented with direct SQL through `docker exec <container> psql` in `frontend/e2e/support/database.ts` (no new dependency); see quickstart.md → *Test accounts* for the variables.
+- [X] T059 [P] [US4] Implement the reusable components `frontend/src/components/auth/LoginForm.tsx` (client component; posts JSON to `/api/auth/login`; shows generic messages) and `frontend/src/components/auth/LogoutButton.tsx` (posts to `/api/auth/logout`). Style them with Tailwind.
+- [X] T060 [US4] Create the pages `frontend/src/app/login/page.tsx` (renders `LoginForm` and redirects to `/` on success) and `frontend/src/app/page.tsx` (a server component that shows a "session cookie present" state when the `__Host-session` cookie exists, plus `LogoutButton`. It doesn't check the session with the backend, so the label must not claim the session is valid) (depends on T059).
 
 **Checkpoint**: All stories work. T051–T053 pass, and T058 passes against the running stack.
 
@@ -347,7 +349,8 @@ mocked. The Playwright journey (T058) needs US1 and US2 running.
   - the Next.js server is never directly internet-facing, and a trusted edge proxy sets `X-Forwarded-For` (plan.md → *Deviation: X-Forwarded-For handling*);
   - branch protection on `main` requires the CI checks (manual GitHub setting; quickstart.md → *CI*);
   - GitHub secret scanning and push protection are enabled (manual GitHub setting; quickstart.md → *CI*);
-  - `APP_ORIGIN` is set.
+  - `APP_ORIGIN` is set to the exact public HTTPS origin in every environment (Phase 6 review, 2026-12-08);
+  - the `__Host-session` cookie is `Secure` and the site is served over HTTPS, so the cookie is never sent over plain HTTP (Phase 6 review, 2026-12-08).
 - [ ] T063 Run the full validation in `specs/001-user-authentication/quickstart.md`: `./mvnw verify` in `backend/`, `npm run typecheck && npm run lint && npm test` in `frontend/`, and `npx playwright test e2e/auth.spec.ts`. Record the commands and their output.
 - [ ] T064 Write the completion report in the PR description, as constitution *AI Agent Governance* requires. List:
   - the files changed;
@@ -428,6 +431,6 @@ change without breaking anything. They are still run sequentially.
 
 - [P] tasks touch different files and have no dependencies on incomplete tasks.
 - Story labels trace each task to the FR groupings in the table at the top.
-- No task adds a dependency beyond those approved in plan.md → *Approval Record* #6.
+- No task adds a dependency beyond those approved in plan.md → *Approval Record* #6 and #17.
 - Commit after each task or logical group, referencing `specs/001-user-authentication/spec.md`.
 - Constraint details live in `data-model.md`. Tasks cite fields instead of copying rules.

@@ -80,6 +80,18 @@ migrations. To check things by hand, insert a `users` row with a BCrypt (cost 12
 generated locally. The column rules are in [data-model.md](./data-model.md#1-users). Use
 one `CUSTOMER`, one `ADMIN`, and one `DISABLED` account.
 
+**End-to-end test** (`frontend/e2e/auth.spec.ts`): it seeds and deletes its own `CUSTOMER`
+account with direct SQL, through `docker exec <container> psql` (`frontend/e2e/support/database.ts`).
+Run the backend with `AUTH_TRUSTED_PROXIES=127.0.0.1/32,::1/128` and the frontend with
+`APP_ORIGIN` and `BACKEND_API_URL` set, then:
+
+```bash
+cd frontend
+DB_USERNAME=<db user> APP_ORIGIN=http://localhost:3000 \
+  BACKEND_API_URL=http://localhost:8080/api/v1 npx playwright test e2e/auth.spec.ts
+# Optional: E2E_DB_CONTAINER (default ecommerce-db), E2E_DB_NAME (default ecommerce)
+```
+
 ## 3. Acceptance scenarios
 
 Each row maps to a spec acceptance criterion (§6). Each one is covered by an automated test,

@@ -47,7 +47,7 @@ Design details: [research.md](./research.md) · [data-model.md](./data-model.md)
 **Primary Dependencies**:
 - **Backend**: Spring Boot 3.x (starters `web`, `security`, `data-jpa` and `validation`),
   Flyway, PostgreSQL JDBC driver, and springdoc-openapi.
-- **Frontend**: Next.js (App Router), React, Tailwind CSS.
+- **Frontend**: Next.js (App Router), React, Tailwind CSS, `server-only` (Approval Record #17).
 
 **Storage**: PostgreSQL (ADR-001). Schema managed by Flyway versioned migrations, and
 accessed through Spring Data JPA repositories.
@@ -121,6 +121,8 @@ PASS. No violations, so *Complexity Tracking* is empty.
 | 14 | Public auth types in `auth.api` | ✅ Approved 2026-12-07 (Phase 4 review): `auth.api` holds the auth module's public contract: `Role`, `AuthenticatedUser` (moved from `auth.security`) and the `AuthenticationService` interface with `LoginResult` (moved from `auth.application`), next to the controller and DTOs. `AuthenticationServiceImpl` stays in `auth.application`. Dependencies now run one way: `application` → `api`, `domain` → `api`, `security` → `api`/`application`; `api` depends on nothing else in `auth`. | data-model.md → *Non-persistent domain types*; tasks.md T029, T035, T037; Project Structure |
 | 15 | `ClientIpResolver` interface in `auth.api` | ⤴ Superseded by #16. Approved 2026-12-07 (Phase 5 implementation): T049 had `AuthController` (`auth.api`) use `ClientIpResolver`, which T046 placed in `auth.security`. Because `auth.security` already depends on `auth.api`, that made an `api` → `security` → `api` cycle, which broke #13 and #14. Following the #14 pattern, `ClientIpResolver` is now a public interface in `auth.api`, and `TrustedProxyClientIpResolver` in `auth.security` implements it. The controller depends only on `auth.api`. | tasks.md T040, T046, T049; Project Structure; `ArchitectureTest.noPackageCyclesWithinModules` |
 | 16 | Client IP resolution in `common.web` | ✅ Approved 2026-12-07 (Phase 5 review): client IP resolution is application-wide, so `ClientIpResolver` (interface), `TrustedProxyClientIpResolver` and `IpLiterals` move to `common.web`. Shared code never depends on business modules (architecture §9; `ArchitectureTest`), so `TrustedProxyClientIpResolver` takes the trusted-proxy ranges as a constructor argument and reads no `auth` configuration. The auth module creates the bean from `auth.trusted-proxies` in `SecurityConfig`, as it does for `PasswordEncoder`. The property name, the `AUTH_TRUSTED_PROXIES` variable, its empty default and the resolution rules (R8) are unchanged. `AuthController` and `LoginRateLimiter` depend on `common.web`, which the controller allow-list (#11) already permits. | tasks.md T040, T046, T049; research.md R8; Project Structure |
+| 17 | `server-only` dependency | ✅ Approved 2026-12-08 (Phase 6 review): `server-only` (0.0.1, pinned, a runtime dependency) is added to the approved list in #6. `frontend/src/lib/api/backendClient.ts` imports it, so the Next.js build fails if a client component imports the backend client. The ESLint `no-restricted-imports` rule for `src/components/**` stays as a second, earlier check. Vitest aliases `server-only` to the package's own no-op `empty.js`, because tests run server modules outside the React Server environment. | `frontend/package.json`; `frontend/vitest.config.ts`; `frontend/eslint.config.mjs`; tasks.md T056 |
+| 18 | Route Handler behaviour (US4) | ✅ Approved 2026-12-08 (Phase 6 review): (1) a logout rejected by the CSRF guard keeps the cookie, so other sites can't log users out; (2) when the backend can't be reached, login returns `502` Problem Details with no cookie, and logout returns `502` Problem Details but still clears the cookie, leaving the server session valid until it expires; (3) if `APP_ORIGIN` isn't set, the CSRF guard throws, so state-changing requests fail closed; (4) the login Route Handler requires a JSON object with a string `email` and `password` and otherwise returns `400` Problem Details without calling the backend. | spec.md FR-005 and Clarifications (Phase 6 review); Request Flows → Frontend Route Handlers; tasks.md T057 |
 
 ## Request Flows
 
@@ -171,8 +173,14 @@ PASS. No violations, so *Complexity Tracking* is empty.
    Return the role and expiry to the page, **never the token**.
 4. **Logout**: call the backend logout API with the cookie's token as a Bearer header, then
    clear the cookie (`Max-Age=0` with the same attributes). The cookie is cleared even if
-   the backend returns 401.
+   the backend returns 401. If the backend can't be reached, the handler returns 502
+   Problem Details and still clears the cookie; the server session stays valid until it
+   expires (spec FR-005; Approval Record #18).
 5. Backend 401 and 429 responses are passed to the page as generic messages.
+6. Every error the handlers return is RFC 9457 Problem Details
+   (`src/lib/api/problemDetails.ts`), including the 400 for a login body that isn't a JSON
+   object with a string `email` and `password` (the backend isn't called), the CSRF guard's
+   403 and 415, and 502 when the backend can't be reached (Approval Record #18).
 
 **Deviation: X-Forwarded-For handling** (approved in the task review, 2026-12-04; task T056).
 The plan originally said the Next.js Route Handler appends the browser's IP to
@@ -210,6 +218,8 @@ request arrives from the trusted Next.js server.
 | Requirement | Why deferred | When / how it will be verified |
 |---|---|---|
 | **NFR-002 (HTTPS in production)** | TLS termination belongs to the deployment architecture, which is still undecided (architecture §14). It can't be verified in local or CI test environments. | Add to the deployment checklist. When the deployment ADR is written: check that HTTP is redirected or refused, that HSTS is set, and that the `__Host-session` cookie is sent only over HTTPS. Report it as **not executed** in every completion report until then. |
+| `__Host-session` cookie over HTTPS (part of NFR-002) | The cookie is `Secure`, so browsers send it only over HTTPS. Local and CI runs use `http://localhost`, which browsers treat as secure, so the HTTPS behaviour is never exercised. | Deployment checklist (T062): the site is served over HTTPS, the cookie arrives with `Secure`, and it is never sent over plain HTTP (Phase 6 review, 2026-12-08). |
+| `APP_ORIGIN` per environment | The CSRF guard compares `Origin` exactly against `APP_ORIGIN`; the value depends on the deployed domain. If it is unset, state-changing requests fail closed (Approval Record #18). | Deployment checklist (T062): `APP_ORIGIN` is set to the exact public HTTPS origin (scheme, host and port, no trailing slash) in every environment (Phase 6 review, 2026-12-08). |
 | Trusted-proxy configuration in real environments | `AUTH_TRUSTED_PROXIES` values depend on the deployment topology (the Next.js server and the edge proxy). | The resolver logic is unit- and integration-tested now. At deployment, check the per-environment values, and check that the Next.js server is not directly internet-facing and is reached only through the trusted edge proxy that sets `X-Forwarded-For`. |
 
 ## Open Issues (recorded at the reviewer's direction; not blocking)
@@ -296,7 +306,9 @@ frontend/
 │       ├── login/route.ts         # Server-side: CSRF guard, calls backend, sets __Host-session
 │       └── logout/route.ts        # Server-side: CSRF guard, calls backend, clears cookie
 ├── src/components/auth/           # LoginForm, LogoutButton (reusable)
-├── src/lib/api/                   # Server-only backend API client (forwards X-Forwarded-For unchanged)
+├── src/lib/api/                   # backendClient.ts: server-only backend API client (imports
+│                                  # server-only; forwards X-Forwarded-For unchanged);
+│                                  # problemDetails.ts: RFC 9457 helper for Route Handler errors
 ├── src/lib/security/              # CSRF guard (Origin + content-type), session cookie helpers
 └── tests/ , e2e/                  # Vitest unit tests, Playwright e2e
 ```

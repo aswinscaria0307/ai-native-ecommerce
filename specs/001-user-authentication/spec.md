@@ -42,6 +42,10 @@ authentication experience.
 
 - Q: What happens to a password longer than 72 bytes (UTF-8)? → A: It can never authenticate; the attempt gets the generic invalid-credentials failure (FR-001, FR-002). Feature 002 (User Registration) must reject such passwords when an account is created (§7, *Constraints on feature 002*).
 
+#### Phase 6 review decisions (2026-12-08)
+
+- Q: What happens when a browser user logs out while the server cannot be reached? → A: The browser's session cookie is still cleared, so the user is logged out on that device. The server session itself is not ended: its token stays valid until it expires (at most 8 hours after login, FR-004) (FR-005).
+
 #### Superseded answers (history)
 
 - Original answer to "What error does a disabled account see when the correct password is entered?": a specific "account disabled, contact support" message only when the password is correct, otherwise the generic authentication error. Its sub-rules were dropped with it: the password was verified before the account status; the message never stated the reason; and the known trade-off was that the message confirmed the credentials were valid, with accounts disabled for security or fraud getting the generic error instead.
@@ -143,6 +147,12 @@ to terminate their current session. After logout, the
 server shall immediately reject the token of that
 session. Other sessions of the same user shall remain
 active.
+
+In the browser (US4), logging out always clears the session
+cookie. If the server cannot be reached during logout, the
+cookie is still cleared, but the server session is not ended
+and its token remains valid until it expires (FR-004)
+(Phase 6 review, 2026-12-08).
 
 ### FR-006: Login Rate Limiting
 The system shall limit failed login attempts to 5 per

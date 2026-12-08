@@ -375,6 +375,7 @@ it adds no cost, and it takes effect immediately, with no need to revoke each se
 | `com.tngtech.archunit:archunit-junit5` | test | Automated architecture-boundary tests (constitution §III, architecture §11). |
 | Vitest + React Testing Library | frontend test | Unit tests for the login form and API client. |
 | Playwright | frontend test | End-to-end tests for the login and logout journey (constitution §VIII). |
+| `server-only` | frontend runtime | Makes the Next.js build fail if a client component imports the server-only backend client. ✅ Approved in the Phase 6 review, 2026-12-08 (plan.md → Approval Record #17). |
 
 **Alternatives**: Gradle instead of Maven. Either is acceptable; Maven was chosen for its
 convention-based defaults. A reviewer may switch it without affecting the design.
